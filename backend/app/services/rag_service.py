@@ -17,6 +17,25 @@ def has_valid_citations(paragraph, chunks):
     )
 
 
+def supported_exception_claims(paragraph, evidence):
+    """Require verbatim evidence for sentences that attribute exception behaviour."""
+    ref_pattern = r"\[([^\]\n]+):L(\d+)-L(\d+)\]"
+    sources = []
+    for path, start, end in re.findall(ref_pattern, paragraph):
+        for item in evidence:
+            if item["file_path"] == path and item["start_line"] <= int(start) <= int(end) <= item["end_line"]:
+                lines = item["content"].splitlines()
+                excerpt = lines[int(start) - item["start_line"]:int(end) - item["start_line"] + 1]
+                sources.append(" ".join(" ".join(excerpt).split()))
+    prose = re.sub(ref_pattern, "", paragraph)
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", prose):
+        if re.search(r"\b(?:(?i:rais(?:e[sd]?|ing)|throws?|thrown|exceptions?)|[A-Z]\w*Error|Bad[A-Z]\w*)\b", sentence):
+            quote = " ".join(sentence.strip().strip('`"“” ').split())
+            if not any(quote in source for source in sources):
+                return False
+    return True
+
+
 class RAGService:
     def __init__(self):
         self.vector_service = VectorService()
@@ -143,7 +162,8 @@ class RAGService:
             "Use the language of the question. Give up to three concise paragraphs. End every supported paragraph "
             "with its evidence IDs such as [S1]. For uncertain or unavailable information reply INSUFFICIENT_EVIDENCE. "
             "Every factual sentence must follow directly from its cited lines. Omit background knowledge, "
-            "guarantees and inferred intent. Distinguish a specific exception from its base class. "
+            "guarantees and inferred intent. For exception behaviour reproduce the exact source sentence "
+            "or raise statement on its own line, with a citation. Omit it if the source does not state the cause. "
             "Do not infer security flaws, installation commands, architecture or absent features from silence."
         )
         user_prompt = f"Source excerpts:\n{combined_context}\n\nQuestion: {query}"
@@ -152,7 +172,8 @@ class RAGService:
             for index, item in enumerate(evidence, 1):
                 citation = f"[{item['file_path']}:L{item['start_line']}-L{item['end_line']}]"
                 paragraph = paragraph.replace(f"[S{index}]", citation)
-            if has_valid_citations(paragraph, evidence) and not re.search(r"\[S\d+\]", paragraph):
+            if (has_valid_citations(paragraph, evidence) and not re.search(r"\[S\d+\]", paragraph)
+                    and supported_exception_claims(paragraph, evidence)):
                 return paragraph.strip()
             return ""
 

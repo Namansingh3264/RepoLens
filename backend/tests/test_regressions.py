@@ -42,3 +42,14 @@ def test_generated_citations_must_match_source():
     assert not has_valid_citations("See [main.py:L1-L6].", chunks)
     assert not has_valid_citations("See [missing.py:L3-L6].", chunks)
     assert not has_valid_citations("Unsupported paragraph.", chunks)
+
+
+def test_exception_behaviour_requires_cause_in_cited_lines():
+    from app.services.rag_service import supported_exception_claims
+
+    evidence = [{"file_path": "exc.py", "start_line": 8, "end_line": 9,
+                 "content": "Invalid signatures raise BadSignature.\nInvalid payloads raise BadPayload."}]
+    assert not supported_exception_claims("Invalid signatures raise BadPayload. [exc.py:L8-L9]", evidence)
+    assert not supported_exception_claims("Invalid signatures raise BadSignature. [exc.py:L9-L9]", evidence)
+    assert supported_exception_claims("Invalid signatures raise BadSignature. [exc.py:L8-L8]", evidence)
+    assert supported_exception_claims("The signer returns bytes. [exc.py:L8-L8]", evidence)
