@@ -77,3 +77,15 @@ Groq integration was already published in cc14f14. The chat stream now checks re
 The public landing, login and manifest returned HTTP 200. The public health probe returned the configured HTTP 503. Public login, indexing, streaming and persistence tests remain blocked. No backend URL or billing account was configured.
 
 Further hosting checks found that Northflank requires a payment method and explicitly advises against its Developer Sandbox for production. Modal Starter bills consumption beyond included credits. The ClawCloud Run console was unreachable. No production service with verified compatible resources, persistent storage and a zero-billing configuration was established. Reducing embedding memory alone would not resolve disk durability. [Northflank billing](https://northflank.com/docs/v1/application/billing/pricing-on-northflank) and [Modal pricing](https://modal.com/pricing).
+
+### Cloud-only capacity evaluation
+
+An isolated Linux Docker container ran with a 512 MiB memory limit, swap disabled, no host mounts, no published ports and no provider credentials. With the API modules imported, the AVX2 quantized MiniLM ONNX weights (23,046,789 bytes), a 256-token limit, batches of four, masked mean pooling and L2 normalization produced 384-dimensional embeddings. Chroma indexed 128 synthetic source chunks and retrieved the expected tax function. The kernel reported a 333 MiB peak for the container. This establishes CPU inference feasibility for that workload.
+
+For a small cloud pilot, Supabase Free offers 500 MB of Postgres storage, 1 GB of object storage and 5 GB of egress. Render Free can suspend a service for high outbound traffic to external databases or storage. Supabase can pause inactive free projects after one week. Keep accounts and history in Postgres and use private, versioned objects for original source and index data. A deployment would need an async Postgres driver, atomic publication of the version after all objects exist, and verified recovery after local disk loss. No application data was transferred. [Supabase plans](https://supabase.com/pricing) and [Render Free limitations](https://render.com/docs/free).
+
+The larger probe exercised RepoLens's index and hybrid search methods with 1,500 synthetic chunks across 500 logical files. It exported documents, IDs, metadata and computed vectors in batches, deleted the local collection and BM25 index, recreated Chroma, restored the vectors without re-embedding, and found the expected file through hybrid retrieval. The gzip export was 5,403,379 bytes and peak memory was 274.8 MiB in that independent run. The archive stayed in the disposable container. This was a logical round trip, not a remote upload, a cloud restart or a multi-user load test. From the repository root the probe can be reproduced with:
+
+```powershell
+Get-Content -Raw backend/tests/cloud_capacity_probe.py | docker run --rm -i --memory 512m --memory-swap 512m -e TOKENIZERS_PARALLELISM=false repolens-backend python -
+```

@@ -87,6 +87,8 @@ The local regression run on December 18 passed all 21 tests, including the Docke
 
 The measured backend peak was approximately 888 MiB. Render Free has ephemeral disk and its free Postgres expires after 30 days. Hugging Face currently requires a paid plan to create a Docker Space. Smaller embedding weights alone do not provide durable repository storage. [Render Free](https://render.com/docs/free) and [Hugging Face Spaces](https://huggingface.co/docs/hub/spaces-overview)
 
+A [cloud capacity probe](backend/tests/cloud_capacity_probe.py) fit 1,500 synthetic code chunks, quantized ONNX inference and hybrid retrieval within a 512 MiB container. A logical export restored all 1,500 Chroma rows and rebuilt BM25. Cloud storage, cold-start recovery, concurrent users and production streaming still need verification before the frontend can use a public API. See the [development record](DEVELOPMENT_PROGRESS.md) for measurements and free-tier limits.
+
 ## Attribution
 
 Derived from [Code_Chat_AI](https://github.com/Saurabh2005695/Code_Chat_AI). The original repository states **“MIT License. Designed and developed by Saurabh.”** The cloned revision contains this statement in its README and no standalone license file.
