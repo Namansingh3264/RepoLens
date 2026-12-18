@@ -16,7 +16,7 @@ import {
 import { useRepo } from '../../context/RepoContext';
 import { useTheme } from '../../context/ThemeContext';
 
-const CommandPalette = ({ isOpen, onClose, onOpenAddRepo }) => {
+const CommandPalette = ({ isOpen, onClose, onToggle, onOpenAddRepo }) => {
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
   const { repositories, selectRepo } = useRepo();
@@ -27,7 +27,7 @@ const CommandPalette = ({ isOpen, onClose, onOpenAddRepo }) => {
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
-        onClose ? onClose(!isOpen) : null;
+        onToggle();
       }
       if (e.key === 'Escape' && isOpen) {
         onClose();
@@ -35,7 +35,7 @@ const CommandPalette = ({ isOpen, onClose, onOpenAddRepo }) => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, onToggle]);
 
   if (!isOpen) return null;
 

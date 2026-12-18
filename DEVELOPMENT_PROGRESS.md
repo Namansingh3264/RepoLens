@@ -1,0 +1,55 @@
+# RepoLens development progress
+
+Working branch: `repolens-development`. Reference: Saurabh2005695/Code_Chat_AI. The upstream README states MIT License and attributes the project to Saurabh. This checkout contained no separate license file. The attribution is preserved in README.md.
+
+## Phase record
+
+| Phase | Outcome |
+| --- | --- |
+| 1. Source audit | Inspected routes, storage models, indexing and model services, React screens, PWA, environment, build and deployment files. API inventory and architecture are in INTERVIEW_GUIDE.md. |
+| 2. Windows setup | Managed Python 3.11 environment, dependencies, private JWT key, MiniLM weights, SQLite, persistent Chroma, Vite and FastAPI configured. Native services run on loopback. |
+| 3. Baseline | The eight original tests passed after baseline repairs. Before visual redesign, a separate live workflow passed in 120.50 seconds using a ZIP and two public GitHub repositories. |
+| 4. Backend | Repaired Unicode AST slices, sparse tokenization, tiny corpora, sparse cache restoration, bounded downloads and archive expansion, independent storage IDs, source containment, threaded embedding, failed/retried indexing, citation range checks, exact-path benchmark scoring and Windows cleanup. |
+| 5. Branding | RepoLens title, navigation, logo, manifest, icons, account screens, CI, package metadata and documentation updated. Legacy browser storage keys and native SQLite filename preserve existing data. |
+| 6. Interface | GSAP hero and ScrollTrigger card reveals, responsive wireframe illustration, local fonts, workspace surfaces, collapsible chat sidebar, source cards, graph styling, saved benchmark runs, loading states and reduced motion. |
+| 7. QA | Native API, real ingestion, live browser checks and the production build executed. Results below. |
+| 8. Deployment | README, architecture guide, Vercel routes and Compose configuration prepared. Both Linux x86-64 images built and started. The live workflow passed through Nginx into the containerized API. |
+
+## Executed verification
+
+| Area | Evidence |
+| --- | --- |
+| Authentication | Signup, OAuth2 form login, current user, profile, logout and JWT verification passed. A second account was denied access to source, conversation history and evaluation history owned by the first. |
+| Repository lifecycle | Authenticated ZIP and GitHub ingestion, progress, indexed source reads, reindex, invalid URL rejection, empty ZIP failure and deletion passed. Public sources were octocat/Hello-World and pallets/markupsafe. |
+| RAG | Real local 384-dimensional MiniLM embeddings, Chroma, BM25, fused retrieval, streaming excerpts, exact source-range checks, symbol explanation, session history and deletion exercised. |
+| Architecture | Checked a resolved import edge, generated source inventory and inspected a node in React Flow. |
+| Benchmarks | Ran user-defined queries, checked exact precision arithmetic and saved run history. Submitted a benchmark from Chrome. |
+| Provider adapters | Four transport-level tests passed for Gemini SSE, Groq SSE, Ollama NDJSON and provider failure reporting. Live cloud and local-model generation remain unverified. |
+| Browser | Chrome production workflow passed at 1440×900, 768×1024 and 390×844 for landing layout. Mobile signup/upload, desktop chat, citation viewer, graph, benchmark submission, service-worker activation and offline landing passed. The expanded workflow also passed Ctrl+K, generating documentation from the command palette, switching themes, opening the profile and signing out. Zero captured console errors or uncaught page errors in the passing workflow. |
+| Build | Vite production build passed. The lazy-loaded chat chunk is approximately 662 kB minified and triggers a bundle-size warning. Native dev landing also rendered with animation enabled. |
+| Test runs | Final combined suite: 18 passed in 38.95 s, three dependency deprecation warnings. Pytest ran on Windows and the live integration test targeted the rebuilt Docker stack through Nginx. The earlier native run passed 14 tests before the additional provider tests. |
+| Deployment | Compose configuration validated. Both local images built and both containers started. A ZIP larger than 2 MiB passed the proxy; the API indexed the two source files and excluded the binary member. Vercel and the proposed cloud VM were not deployed. |
+
+## Known limits and open verification
+
+- Credentials and model installation are pending user direction for live provider verification. Local mode returns source excerpts. Generated paragraphs are filtered by citation range; semantic faithfulness still requires review.
+- Free hosting on existing local hardware is verified. Oracle's Always Free VM is a documented cloud option; account eligibility, regional capacity and ARM deployment were not tested.
+- Device-specific install prompts, actual iOS home-screen installation and cloud deployment remain unverified.
+- Use one backend worker and persistent storage. Per-account disk quotas and distributed work scheduling are outside this implementation.
+- Chat shows provider-unavailable feedback; snippet explanations explicitly identify local fallback output. Historical upstream evaluation runs retain their original metric definition.
+
+
+## Current local entry points
+
+- Native development workspace: http://127.0.0.1:5173
+- Native production preview: http://127.0.0.1:4173
+- Local Docker deployment: http://127.0.0.1:8080
+- Native and container API docs: http://127.0.0.1:8000/docs and http://127.0.0.1:8001/docs
+
+The native and container installations use separate databases and repository indexes. Local test accounts and fixtures reside in ignored application data. No cloud account, billing change or production deployment was made.
+
+## December 18 release work
+
+Configured Groq in the ignored backend/.env. Live verification requires a valid free-tier credential.
+
+Verified exclusive container, mount and image references. Removed repolens-qa-ollama, repolens-qa-models and ollama/ollama:latest. Both RepoLens containers were retained. Previous bundle verification reduced the chat route to 103.86 kB minified (27.75 kB gzip). The Vercel Hobby project repolens exists, with frontend as its root.

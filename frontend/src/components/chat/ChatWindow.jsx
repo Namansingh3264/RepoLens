@@ -9,9 +9,6 @@ import { useRepo } from '../../context/RepoContext';
 import api from '../../services/api';
 import { streamChatResponse } from '../../services/sse';
 
-const VIDEO_POSTER = "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260912_105822_bf7c2d53-9957-4521-bbbf-7c1ab7a70130.png";
-const VIDEO_SRC = "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260912_105953_21ad8049-9088-4a00-bad3-aee6b5575a2b.mp4";
-
 const ChatWindow = () => {
   const { activeRepo, repositories, selectRepo, fetchRepositories } = useRepo();
   const [sessions, setSessions] = useState([]);
@@ -21,6 +18,7 @@ const ChatWindow = () => {
   const [selectedCitation, setSelectedCitation] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [error, setError] = useState('');
   const abortControllerRef = useRef(null);
 
@@ -31,6 +29,8 @@ const ChatWindow = () => {
     }
   }, [activeRepo, repositories, selectRepo]);
 
+  const localSession = useRef(null);
+
   // Fetch chat sessions whenever active repo changes
   useEffect(() => {
     if (!activeRepo) {
@@ -40,21 +40,25 @@ const ChatWindow = () => {
       return;
     }
 
+    let cancelled = false;
+    setActiveSessionId(null);
+    setMessages([]);
     const fetchSessions = async () => {
       try {
         const res = await api.get(`/chat/${activeRepo.id}/sessions`);
+        if (cancelled || localSession.current) return;
         setSessions(res.data);
         if (res.data.length > 0) {
           setActiveSessionId(res.data[0].id);
-        } else {
-          createNewSession(activeRepo.id);
         }
       } catch (err) {
         console.error('Error fetching sessions:', err);
       }
     };
 
+    localSession.current = null;
     fetchSessions();
+    return () => { cancelled = true; abortControllerRef.current?.abort(); };
   }, [activeRepo?.id]);
 
   // Fetch messages when active session changes
@@ -64,16 +68,19 @@ const ChatWindow = () => {
       return;
     }
 
+    if (localSession.current === activeSessionId) return;
+    let cancelled = false;
     const fetchMessages = async () => {
       try {
         const res = await api.get(`/chat/sessions/${activeSessionId}/messages`);
-        setMessages(res.data);
+        if (!cancelled) setMessages(res.data);
       } catch (err) {
         console.error('Error fetching messages:', err);
       }
     };
 
     fetchMessages();
+    return () => { cancelled = true; };
   }, [activeSessionId]);
 
   const createNewSession = async (repoId = activeRepo?.id) => {
@@ -81,6 +88,7 @@ const ChatWindow = () => {
     try {
       const res = await api.post(`/chat/${repoId}/sessions`, { title: 'New Chat' });
       setSessions(prev => [res.data, ...prev.filter(s => s.id !== res.data.id)]);
+      localSession.current = res.data.id;
       setActiveSessionId(res.data.id);
       setMessages([]);
       setIsMobileDrawerOpen(false);
@@ -120,7 +128,7 @@ const ChatWindow = () => {
   };
 
   const handleSendMessage = async (query) => {
-    if (!activeRepo || isStreaming) return;
+    if (activeRepo?.status !== 'ready' || isStreaming) return;
     setError('');
 
     let currentSessionId = activeSessionId;
@@ -151,7 +159,9 @@ const ChatWindow = () => {
 
     let assistantContent = '';
 
+    abortControllerRef.current = new AbortController();
     await streamChatResponse({
+      signal: abortControllerRef.current.signal,
       sessionId: currentSessionId,
       query,
       onCitation: (citations) => {
@@ -159,7 +169,7 @@ const ChatWindow = () => {
           const updated = [...prev];
           const last = updated[updated.length - 1];
           if (last && last.role === 'assistant') {
-            last.citations = citations;
+            updated[updated.length - 1] = { ...last, citations };
           }
           return updated;
         });
@@ -170,7 +180,7 @@ const ChatWindow = () => {
           const updated = [...prev];
           const last = updated[updated.length - 1];
           if (last && last.role === 'assistant') {
-            last.content = assistantContent;
+            updated[updated.length - 1] = { ...last, content: assistantContent };
           }
           return updated;
         });
@@ -188,7 +198,7 @@ const ChatWindow = () => {
   // If no repository is connected
   if (!activeRepo) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center max-w-lg mx-auto bg-[var(--frame)] dark:bg-[#070B14] transition-colors relative">
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center max-w-lg mx-auto bg-[var(--frame)] dark:bg-[#101014] transition-colors relative">
         <div className="w-16 h-16 rounded-[24px] glass-panel-luxury flex items-center justify-center text-[var(--accent)] mb-6 shadow-xl">
           <FolderGit2 className="w-8 h-8" />
         </div>
@@ -198,7 +208,7 @@ const ChatWindow = () => {
         </p>
         <button
           onClick={() => setIsAddModalOpen(true)}
-          className="flex items-center space-x-2 px-6 py-3.5 rounded-full bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white font-semibold text-sm shadow-xl transition-all active:scale-95"
+          className="flex items-center space-x-2 px-6 py-3.5 rounded-full bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white font-semibold text-sm shadow-xl transition-all active:scale-95"
         >
           <Plus className="w-4 h-4" />
           <span>Connect Repository / Upload ZIP</span>
@@ -212,7 +222,8 @@ const ChatWindow = () => {
   const isIndexing = activeRepo.status === 'indexing' || activeRepo.status === 'pending';
 
   return (
-    <div className="flex-1 flex overflow-hidden w-full h-[calc(100dvh-4rem)] bg-[var(--frame)] dark:bg-[#070B14] transition-colors duration-200 relative">
+    <div className="flex-1 flex overflow-hidden w-full h-[calc(100dvh-4rem)] bg-[var(--frame)] dark:bg-[#101014] transition-colors duration-200 relative">
+      <button className="hidden lg:grid place-items-center self-start p-2 text-[var(--accent)]" aria-label="Toggle conversation sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={18}/></button>
       {/* Mobile Drawer Backdrop */}
       {isMobileDrawerOpen && (
         <div 
@@ -224,7 +235,7 @@ const ChatWindow = () => {
       {/* Session Sidebar (Desktop + Mobile Slide Drawer) */}
       <aside className={`
         fixed top-16 bottom-0 left-0 z-40 w-72 glass-panel-luxury border-r border-slate-200/60 dark:border-slate-800/80 flex flex-col transition-transform duration-200 ease-in-out
-        lg:static lg:w-64 lg:translate-x-0
+        lg:static lg:w-64 lg:translate-x-0 ${sidebarOpen ? '' : 'lg:hidden'}
         ${isMobileDrawerOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'}
       `}>
         <div className="p-3.5 border-b border-slate-200/50 dark:border-slate-800/60 flex items-center justify-between">
@@ -256,12 +267,15 @@ const ChatWindow = () => {
               >
                 <button
                   onClick={() => {
+                    localSession.current = null;
+                    abortControllerRef.current?.abort();
+                    setIsStreaming(false);
                     setActiveSessionId(s.id);
                     setIsMobileDrawerOpen(false);
                   }}
                   className={`w-full text-left p-2.5 pr-8 rounded-2xl text-xs flex items-center space-x-2.5 transition-all ${
                     isActive
-                      ? 'bg-white/90 dark:bg-[#1A2B45] text-[var(--ink)] dark:text-white font-semibold shadow-sm border border-slate-200/80 dark:border-slate-700'
+                      ? 'bg-white/90 dark:bg-[#6543b9] text-[var(--ink)] dark:text-white font-semibold shadow-sm border border-slate-200/80 dark:border-slate-700'
                       : 'text-[var(--muted2)] dark:text-slate-300 hover:bg-white/50 dark:hover:bg-slate-800/50 hover:text-[var(--ink)] dark:hover:text-white'
                   }`}
                 >
@@ -343,7 +357,7 @@ const ChatWindow = () => {
           <PromptInput
             onSend={handleSendMessage}
             onStop={handleStopStreaming}
-            disabled={isIndexing}
+            disabled={activeRepo.status !== 'ready'}
             isStreaming={isStreaming}
           />
         </div>

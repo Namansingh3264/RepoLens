@@ -1,31 +1,30 @@
-version: '3.8'
-
 services:
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: codechat-backend
-    ports:
-      - "8000:8000"
+    build: ./backend
+    env_file: ./backend/.env
     environment:
-      - APP_ENV=development
-      - DATABASE_URL=sqlite+aiosqlite:///./codechat.db
-      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      APP_ENV: production
+      DATABASE_URL: sqlite+aiosqlite:///./data/repolens.db
+      STORAGE_DIR: ./data/container/repos
+      CHROMA_PERSIST_DIR: ./data/container/chroma
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      HF_HOME: /app/data/huggingface
+    ports:
+      - "127.0.0.1:${REPOLENS_API_PORT:-8001}:8000"
     volumes:
       - ./backend/data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: codechat-frontend
+    build: ./frontend
     ports:
-      - "80:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       - backend
     restart: unless-stopped

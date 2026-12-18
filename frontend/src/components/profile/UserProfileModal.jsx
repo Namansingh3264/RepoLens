@@ -78,7 +78,7 @@ const UserProfileModal = ({ isOpen, onClose }) => {
                 </h4>
                 <span className="flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-semibold">
                   <ShieldCheck className="w-3 h-3" />
-                  <span>Verified</span>
+                  <span>Signed in</span>
                 </span>
               </div>
               <div className="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">

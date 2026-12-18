@@ -24,12 +24,12 @@ const InstallGuideModal = ({ isOpen, onClose, onNativeInstall, isNativeSupported
         {/* Header with App Icon */}
         <div className="flex items-center space-x-3.5 mb-5">
           <img 
-            src="/icon-192.jpg" 
-            alt="CodeChat AI" 
+            src="/icon-192.png"
+            alt="RepoLens"
             className="w-12 h-12 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700" 
           />
           <div>
-            <h3 className="text-base font-bold tracking-tight">Install CodeChat AI</h3>
+            <h3 className="text-base font-bold tracking-tight">Install RepoLens</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">Run like a native mobile app</p>
           </div>
         </div>

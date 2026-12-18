@@ -20,17 +20,10 @@ export const RepoProvider = ({ children }) => {
       const res = await api.get('/repos');
       setRepositories(res.data);
       
-      // If current active repo is in list, update it
-      if (activeRepo) {
-        const found = res.data.find(r => r.id === activeRepo.id);
-        if (found) {
-          setActiveRepo(found);
-          localStorage.setItem('codechat_active_repo', JSON.stringify(found));
-        }
-      } else if (res.data.length > 0) {
-        setActiveRepo(res.data[0]);
-        localStorage.setItem('codechat_active_repo', JSON.stringify(res.data[0]));
-      }
+      const next = res.data.find(repo => repo.id === activeRepo?.id) || res.data[0] || null;
+      setActiveRepo(next);
+      if (next) localStorage.setItem('codechat_active_repo', JSON.stringify(next));
+      else localStorage.removeItem('codechat_active_repo');
     } catch (err) {
       console.error('Failed to load repositories:', err);
     } finally {

@@ -5,6 +5,10 @@ import asyncio
 from typing import AsyncGenerator
 from app.config import settings
 
+class ProviderUnavailable(RuntimeError):
+    pass
+
+
 class LLMProvider:
     @staticmethod
     async def stream_completion(prompt: str, system_prompt: str = "") -> AsyncGenerator[str, None]:
@@ -23,7 +27,8 @@ class LLMProvider:
         elif provider == "ollama":
             async for token in LLMProvider._stream_ollama(prompt, system_prompt):
                 yield token
-        # Fallback: Deep local AST Code Synthesizer
+        elif provider != "local":
+            raise ProviderUnavailable("Model provider is unavailable or lacks credentials.")
         else:
             async for token in LLMProvider._synthesize_local_response(prompt):
                 yield token
@@ -81,40 +86,11 @@ class LLMProvider:
             yield msg
             return
 
-        first_file = context_matches[0][0].split("/")[-1]
-
-        # 1. Direct Answer
-        if is_hinglish:
-            output = f"### Direct Answer\n\nIs codebase mein **\"{question}\"** ke liye yeh core implementation use ho rahi hai:\n\n"
-            output += "### How It Works (Step-by-Step)\n\n"
-            for idx, (file_path, start_line, end_line, code) in enumerate(context_matches[:3]):
-                file_name = file_path.split("/")[-1]
-                citation = f"[{file_path}:L{start_line}-L{end_line}]"
-                definitions = re.findall(r'(?:def|class|function|const|let|var)\s+([a-zA-Z0-9_]+)', code)
-                symbol_str = f" (`{', '.join(definitions[:3])}`)" if definitions else ""
-                output += f"- **Step {idx + 1} ({file_name}):** {citation}{symbol_str} is feature ki main logic ko execute karta hai.\n"
-        else:
-            output = f"### Direct Answer\n\nBased on codebase analysis for **\"{question}\"**, here is how it is implemented:\n\n"
-            output += "### How It Works (Step-by-Step)\n\n"
-            for idx, (file_path, start_line, end_line, code) in enumerate(context_matches[:3]):
-                file_name = file_path.split("/")[-1]
-                citation = f"[{file_path}:L{start_line}-L{end_line}]"
-                definitions = re.findall(r'(?:def|class|function|const|let|var)\s+([a-zA-Z0-9_]+)', code)
-                symbol_str = f" (`{', '.join(definitions[:3])}`)" if definitions else ""
-                output += f"- **Step {idx + 1} ({file_name}):** {citation}{symbol_str} handles the core logic.\n"
-
-        output += "\n---\n\n### Key Code Snippet\n\n"
-        file_path, start_line, end_line, code = context_matches[0]
-        file_name = file_path.split("/")[-1]
-        citation = f"[{file_path}:L{start_line}-L{end_line}]"
-        clean_lines = [l for l in code.strip().splitlines() if l.strip()]
-        preview_code = "\n".join(clean_lines[:10])
-        lang = "python" if file_path.endswith(".py") else ("javascript" if file_path.endswith((".js", ".jsx", ".ts", ".tsx")) else "text")
-
-        output += f"#### `{file_name}` {citation}\n```{lang}\n{preview_code}\n```\n\n"
-        output += "### Referenced Files\n\n"
-        for idx, (f_path, s_line, e_line, _) in enumerate(context_matches):
-            output += f"- `{f_path}` ([Lines {s_line}-{e_line}](file:///{f_path}))\n"
+        heading = "Sambandhit source code" if is_hinglish else "Retrieved source"
+        output = f"### {heading}\n\n"
+        for path, first, last, code in context_matches[:3]:
+            excerpt = "\n".join(code.rstrip().splitlines()[:10])
+            output += f"[{path}:L{first}-L{last}]\n\n```\n{excerpt}\n```\n\n"
 
         # Fast stream in word slices
         words = output.split(" ")
@@ -225,7 +201,7 @@ class LLMProvider:
 
     @staticmethod
     async def _stream_gemini(prompt: str, system_prompt: str) -> AsyncGenerator[str, None]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:streamGenerateContent?key={settings.GEMINI_API_KEY}&alt=sse"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:streamGenerateContent?alt=sse"
         
         payload = {
             "contents": [
@@ -241,12 +217,9 @@ class LLMProvider:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=1.5)) as client:
-                async with client.stream("POST", url, json=payload, headers={"Content-Type": "application/json"}) as response:
-                    if response.status_code != 200:
-                        async for token in LLMProvider._synthesize_local_response(prompt):
-                            yield token
-                        return
+            async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=10)) as client:
+                async with client.stream("POST", url, json=payload, headers={"Content-Type": "application/json", "x-goog-api-key": settings.GEMINI_API_KEY}) as response:
+                    response.raise_for_status()
 
                     async for line in response.aiter_lines():
                         if line.startswith("data: "):
@@ -263,9 +236,8 @@ class LLMProvider:
                                             yield part["text"]
                             except Exception:
                                 pass
-        except Exception:
-            async for token in LLMProvider._synthesize_local_response(prompt):
-                yield token
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("Model provider could not complete the request.") from exc
 
     @staticmethod
     async def _stream_groq(prompt: str, system_prompt: str) -> AsyncGenerator[str, None]:
@@ -285,12 +257,9 @@ class LLMProvider:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=1.5)) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=10)) as client:
                 async with client.stream("POST", url, json=payload, headers=headers) as response:
-                    if response.status_code != 200:
-                        async for token in LLMProvider._synthesize_local_response(prompt):
-                            yield token
-                        return
+                    response.raise_for_status()
 
                     async for line in response.aiter_lines():
                         if line.startswith("data: "):
@@ -304,9 +273,8 @@ class LLMProvider:
                                     yield delta["content"]
                             except Exception:
                                 pass
-        except Exception:
-            async for token in LLMProvider._synthesize_local_response(prompt):
-                yield token
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("Model provider could not complete the request.") from exc
 
     @staticmethod
     async def _stream_ollama(prompt: str, system_prompt: str) -> AsyncGenerator[str, None]:
@@ -318,16 +286,13 @@ class LLMProvider:
                 {"role": "user", "content": prompt}
             ],
             "stream": True,
-            "options": {"temperature": 0.2}
+            "options": {"temperature": 0.1, "num_predict": 240, "num_ctx": 4096}
         }
 
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
                 async with client.stream("POST", url, json=payload) as response:
-                    if response.status_code != 200:
-                        async for token in LLMProvider._synthesize_local_response(prompt):
-                            yield token
-                        return
+                    response.raise_for_status()
 
                     async for line in response.aiter_lines():
                         if line.strip():
@@ -338,6 +303,5 @@ class LLMProvider:
                                     yield msg["content"]
                             except Exception:
                                 pass
-        except Exception:
-            async for token in LLMProvider._synthesize_local_response(prompt):
-                yield token
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("Model provider could not complete the request.") from exc

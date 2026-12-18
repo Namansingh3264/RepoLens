@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { X, FileCode, Sparkles, Copy, Check, Loader2, Info, ChevronRight } from 'lucide-react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-async-light';
+import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus';
 import ReactMarkdown from 'react-markdown';
 import api from '../../services/api';
 import { useTheme } from '../../context/ThemeContext';
@@ -55,7 +55,7 @@ const CodeViewerModal = ({ repoId, filePath, highlightStart, highlightEnd, onClo
       const res = await api.post(`/repos/${repoId}/explain-symbol`, {
         file_path: filePath,
         start_line: highlightStart || 1,
-        end_line: highlightEnd || lines.length,
+        end_line: highlightEnd || fileData.line_count,
         code_snippet: snippet
       });
       setExplanation(res.data.explanation);
@@ -89,7 +89,7 @@ const CodeViewerModal = ({ repoId, filePath, highlightStart, highlightEnd, onClo
             <button
               onClick={handleExplain}
               disabled={explaining || loading}
-              className="flex items-center space-x-1.5 px-4 py-1.5 rounded-full bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50 active:scale-95"
+              className="flex items-center space-x-1.5 px-4 py-1.5 rounded-full bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50 active:scale-95"
             >
               {explaining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">Explain with AI</span>
@@ -116,7 +116,7 @@ const CodeViewerModal = ({ repoId, filePath, highlightStart, highlightEnd, onClo
         {/* Modal Body */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
           {/* Main Code View */}
-          <div ref={codeContainerRef} className="flex-1 overflow-auto bg-[#070B14] p-4 sm:p-6 font-mono text-xs text-slate-100">
+          <div ref={codeContainerRef} className="flex-1 overflow-auto bg-[#101014] p-4 sm:p-6 font-mono text-xs text-slate-100">
             {loading && (
               <div className="h-full flex flex-col items-center justify-center space-y-2">
                 <Loader2 className="w-8 h-8 text-[var(--accent)] animate-spin" />

@@ -47,10 +47,10 @@ const DependencyGraph = () => {
           },
           position: { x: col * spacingX + 60, y: row * spacingY + 60 },
           style: {
-            background: isDark ? 'rgba(20, 32, 56, 0.85)' : 'rgba(255, 255, 255, 0.85)',
+            background: isDark ? '#211e29' : 'rgba(255, 255, 255, 0.85)',
             color: isDark ? '#F0F4FA' : '#020C21',
             border: isDark ? '1px solid rgba(74, 120, 176, 0.4)' : '1px solid rgba(120, 145, 180, 0.3)',
-            borderRadius: '16px',
+            borderRadius: '8px',
             padding: '10px 16px',
             fontSize: '12px',
             fontWeight: '600',
@@ -68,11 +68,11 @@ const DependencyGraph = () => {
         id: `e-${edge.source}-${edge.target}-${index}`,
         source: edge.source,
         target: edge.target,
-        animated: true,
-        style: { stroke: '#4A78B0', strokeWidth: 1.8 },
+        animated: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        style: { stroke: '#a084e5', strokeWidth: 1.8 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: '#4A78B0'
+          color: '#a084e5'
         }
       }));
 
@@ -102,15 +102,15 @@ const DependencyGraph = () => {
       style: {
         ...n.style,
         opacity: n.id.toLowerCase().includes(q) ? 1 : 0.15,
-        borderColor: n.id.toLowerCase().includes(q) ? '#4A78B0' : n.style.borderColor
+        borderColor: n.id.toLowerCase().includes(q) ? '#a084e5' : n.style.borderColor
       }
     }));
   }, [nodes, searchQuery]);
 
   return (
-    <div className="flex-1 flex flex-col h-full relative bg-[var(--frame)] dark:bg-[#070B14] transition-colors duration-200">
+    <div className="flex-1 flex flex-col h-full relative bg-[var(--frame)] dark:bg-[#101014] transition-colors duration-200">
       {/* Top Header Controls */}
-      <div className="p-4 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#070B14]/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 z-10">
+      <div className="p-4 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#101014]/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 z-10">
         <div className="flex items-center space-x-2.5">
           <div className="w-8 h-8 rounded-full bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
             <Network className="w-4 h-4" />
@@ -168,7 +168,7 @@ const DependencyGraph = () => {
             <Background color={isDark ? '#1F2937' : '#BCC8DB'} gap={20} size={1} />
             <Controls className="!bg-white/80 dark:!bg-[#111827]/80 !border-slate-200 dark:!border-slate-700 !rounded-2xl !shadow-xl" />
             <MiniMap
-              nodeColor={() => '#4A78B0'}
+              nodeColor={() => '#a084e5'}
               className="!bg-white/80 dark:!bg-[#111827]/80 !border-slate-200 dark:!border-slate-700 !rounded-2xl !shadow-xl !overflow-hidden hidden sm:block"
             />
           </ReactFlow>

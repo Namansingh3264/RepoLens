@@ -3,41 +3,27 @@ import { Play, CheckCircle2, XCircle, Clock, Award, Target, BarChart2, Loader2, 
 import api from '../../services/api';
 import { useRepo } from '../../context/RepoContext';
 
-const DEFAULT_TEST_CASES = [
-  {
-    query: "Where is user authentication and JWT validation implemented?",
-    expected_files: ["auth.py", "security.py", "dependencies.py"]
-  },
-  {
-    query: "How does the database connection and session management work?",
-    expected_files: ["database.py", "models.py", "db.py"]
-  },
-  {
-    query: "Where are the tree-sitter AST chunking and language detection rules defined?",
-    expected_files: ["parser_service.py", "file_filters.py"]
-  },
-  {
-    query: "Where is the hybrid retrieval and Reciprocal Rank Fusion implemented?",
-    expected_files: ["rag_service.py", "vector_service.py", "bm25_service.py"]
-  }
-];
-
 const EvaluationTable = () => {
   const { activeRepo } = useRepo();
-  const [testCases, setTestCases] = useState(DEFAULT_TEST_CASES);
+  const [testCases, setTestCases] = useState([]);
   const [loading, setLoading] = useState(false);
   const [currentRun, setCurrentRun] = useState(null);
   const [history, setHistory] = useState([]);
   const [newQuery, setNewQuery] = useState('');
   const [newExpected, setNewExpected] = useState('');
 
+  const [error, setError] = useState('');
+  const selectRun = run => {
+    setCurrentRun(run);
+    setTestCases(run.results.map(({ query, expected_files }) => ({ query, expected_files })));
+  };
   const fetchHistory = async () => {
     if (!activeRepo) return;
     try {
       const res = await api.get(`/repos/${activeRepo.id}/eval/history`);
       setHistory(res.data);
       if (res.data.length > 0) {
-        setCurrentRun(res.data[0]);
+        selectRun(res.data[0]);
       }
     } catch (err) {
       console.error('Error loading eval history:', err);
@@ -45,11 +31,15 @@ const EvaluationTable = () => {
   };
 
   useEffect(() => {
+    setCurrentRun(null);
+    setHistory([]);
+    setTestCases([]);
     fetchHistory();
   }, [activeRepo?.id]);
 
   const handleRunEvaluation = async () => {
     if (!activeRepo || testCases.length === 0) return;
+    setError('');
     setLoading(true);
 
     try {
@@ -59,7 +49,7 @@ const EvaluationTable = () => {
       setCurrentRun(res.data);
       fetchHistory();
     } catch (err) {
-      console.error('Error running evaluation:', err);
+      setError('Evaluation failed. Check that the repository is ready and retry.');
     } finally {
       setLoading(false);
     }
@@ -88,7 +78,7 @@ const EvaluationTable = () => {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-6 max-w-6xl mx-auto w-full pb-24 md:pb-8 bg-[var(--frame)] dark:bg-[#070B14] transition-colors duration-200">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-6 max-w-6xl mx-auto w-full pb-24 md:pb-8 bg-[var(--frame)] dark:bg-[#101014] transition-colors duration-200">
       {/* Header & Run Trigger */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 sm:p-8 rounded-[32px] glass-panel-luxury shadow-xl">
         <div className="space-y-1">
@@ -106,14 +96,20 @@ const EvaluationTable = () => {
 
         <button
           onClick={handleRunEvaluation}
-          disabled={loading || activeRepo.status !== 'ready'}
-          className="flex items-center justify-center space-x-2 px-6 py-3.5 rounded-full bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white font-semibold text-xs sm:text-sm shadow-xl transition-all disabled:opacity-50 flex-shrink-0 active:scale-95"
+          disabled={loading || !testCases.length || activeRepo.status !== 'ready'}
+          className="flex items-center justify-center space-x-2 px-6 py-3.5 rounded-full bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white font-semibold text-xs sm:text-sm shadow-xl transition-all disabled:opacity-50 flex-shrink-0 active:scale-95"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-white" />}
           <span>Run Retrieval Benchmark</span>
         </button>
       </div>
 
+      {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
+      {history.length > 0 && <label className="flex gap-3 items-center text-sm">Saved runs
+        <select className="quiet-btn" value={currentRun?.id || ''} onChange={e => selectRun(history.find(run => run.id === e.target.value))}>
+          {history.map(run => <option key={run.id} value={run.id}>{new Date(run.created_at).toLocaleString()} ? {run.total_queries} queries</option>)}
+        </select>
+      </label>}
       {/* Metrics Cards */}
       {currentRun && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -230,7 +226,7 @@ const EvaluationTable = () => {
             />
             <button
               type="submit"
-              className="px-5 py-2.5 bg-[var(--cta)] dark:bg-[#1A2B45] text-white rounded-full text-xs font-semibold flex items-center space-x-1 shadow-md active:scale-95"
+              className="px-5 py-2.5 bg-[var(--cta)] dark:bg-[#6543b9] text-white rounded-full text-xs font-semibold flex items-center space-x-1 shadow-md active:scale-95"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add</span>

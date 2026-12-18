@@ -47,7 +47,7 @@ const InstallPWA = () => {
         </div>
         <div className="flex-1 min-w-0 pr-1">
           <h4 className="text-xs font-bold tracking-tight text-white flex items-center gap-1.5">
-            Install CodeChat AI
+            Install RepoLens
             <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-400/30">APP</span>
           </h4>
           <p className="text-[11px] text-slate-300 truncate">Add to phone home screen</p>

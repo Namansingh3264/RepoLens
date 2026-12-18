@@ -3,6 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from app.config import settings
+from app.core.admission import guard_api
+from app.core.upload_limit import UploadBodyLimit
+from sqlalchemy import update
 from app.database import engine, Base
 from app.api import api_router
 from app.models import User, Repository, RepoFile, ChatSession, ChatMessage, EvaluationRun, EvaluationResult
@@ -12,21 +15,27 @@ async def lifespan(app: FastAPI):
     # Initialize database tables on startup
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(update(Repository).where(Repository.status.in_(["pending", "indexing"])).values(
+            status="failed", error_message="Indexing was interrupted. Reindex to retry."
+        ))
     yield
     # Cleanup on shutdown if needed
     await engine.dispose()
 
 app = FastAPI(
-    title="CodeChat AI API",
+    title="RepoLens API",
     description="RAG-based Developer Assistant - Chat with your Codebase with Hybrid Retrieval & Exact Citations",
     version="1.0.0",
     lifespan=lifespan
 )
 
+app.add_middleware(UploadBodyLimit)
+app.middleware("http")(guard_api)
+
 # Configure CORS for React frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.APP_ENV == "development" else settings.cors_origins,
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -46,7 +55,7 @@ async def health_check():
 @app.get("/", tags=["Root"])
 async def root():
     return {
-        "message": "Welcome to CodeChat AI API",
+        "message": "Welcome to RepoLens API",
         "docs_url": "/docs",
         "health_url": "/health"
     }

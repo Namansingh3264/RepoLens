@@ -1,9 +1,9 @@
 import re
 from typing import List, Dict, Any
-from rank_bm25 import BM25Okapi
+from rank_bm25 import BM25Plus
 
 class BM25Service:
-    _indexes: Dict[str, BM25Okapi] = {}
+    _indexes: Dict[str, BM25Plus] = {}
     _chunks_map: Dict[str, List[Dict[str, Any]]] = {}
 
     @staticmethod
@@ -12,7 +12,7 @@ class BM25Service:
         # Split camelCase and snake_case
         s1 = re.sub('(.)([A-Z][a-z]+)', r'\1_\2', text)
         s2 = re.sub('([a-z0-9])([A-Z])', r'\1_\2', s1).lower()
-        tokens = re.findall(r'[a-zA-Z0-9_]+', s2)
+        tokens = re.findall(r'[a-zA-Z0-9]+', s2)
         return [token for token in tokens if len(token) > 1]
 
     @classmethod
@@ -22,7 +22,10 @@ class BM25Service:
             return
         
         tokenized_corpus = [cls.tokenize(chunk["content"]) for chunk in chunks]
-        cls._indexes[repo_id] = BM25Okapi(tokenized_corpus)
+        if not any(tokenized_corpus):
+            cls.delete_index(repo_id)
+            return
+        cls._indexes[repo_id] = BM25Plus(tokenized_corpus, delta=0)
         cls._chunks_map[repo_id] = chunks
 
     @classmethod
@@ -46,7 +49,7 @@ class BM25Service:
         
         for idx in top_indices:
             score = doc_scores[idx]
-            if score > 0:
+            if set(tokenized_query).intersection(bm25.doc_freqs[idx]):
                 chunk = chunks[idx]
                 results.append({
                     "id": f"{chunk['file_path']}#L{chunk['start_line']}-L{chunk['end_line']}",

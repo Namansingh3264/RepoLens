@@ -1,10 +1,12 @@
 import os
+from secrets import token_urlsafe
+from pydantic import Field, model_validator
 from typing import List
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     APP_ENV: str = "development"
-    SECRET_KEY: str = "change-this-to-a-super-secret-key-32-chars-minimum"
+    SECRET_KEY: str = Field(default_factory=lambda: token_urlsafe(48), min_length=32)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     
@@ -18,23 +20,32 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
     
     # LLM Provider settings: 'gemini' | 'groq' | 'ollama'
-    LLM_PROVIDER: str = "gemini"
+    LLM_PROVIDER: str = "local"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-1.5-flash"
+    REMOTE_EMBEDDINGS: bool = False
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-2"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     
     GROQ_API_KEY: str = ""
-    GROQ_MODEL: str = "llama3-70b-8192"
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
     
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "codellama:7b"
+
+    @model_validator(mode="after")
+    def production_configuration(self):
+        if self.APP_ENV.lower() == "production":
+            if "SECRET_KEY" not in self.model_fields_set:
+                raise ValueError("Set a persistent SECRET_KEY for production")
+            if "*" in self.cors_origins:
+                raise ValueError("Use exact production CORS origins")
+        return self
 
     @property
     def cors_origins(self) -> List[str]:
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
 
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-async-light';
+import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus';
 import { User, Copy, Check, BookOpen } from 'lucide-react';
 import CitationPill from './CitationPill';
 import { useTheme } from '../../context/ThemeContext';
@@ -28,7 +28,7 @@ const MessageItem = ({ message, onCitationClick }) => {
         <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 shadow-md ${
           isUser
             ? 'bg-[var(--cta)] text-white'
-            : 'bg-white dark:bg-[#1A2B45] text-[var(--accent)] border border-white/60 dark:border-slate-700'
+            : 'bg-white dark:bg-[#6543b9] text-[var(--accent)] border border-white/60 dark:border-slate-700'
         }`}>
           {isUser ? (
             <User className="w-4 h-4" />
@@ -43,7 +43,7 @@ const MessageItem = ({ message, onCitationClick }) => {
         <div className="flex-1 overflow-hidden">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-[var(--muted2)] dark:text-slate-300 font-mono">
-              {isUser ? 'Developer' : 'Sentinel Assistant'}
+              {isUser ? 'Developer' : 'RepoLens'}
             </span>
             {!isUser && message.content && (
               <button
@@ -62,7 +62,7 @@ const MessageItem = ({ message, onCitationClick }) => {
             <div className="mb-4 p-3 rounded-2xl bg-white/60 dark:bg-[#181C26]/70 border border-slate-200/50 dark:border-slate-700/50 shadow-inner">
               <div className="flex items-center space-x-1.5 text-xs font-mono font-semibold text-[var(--accent)] mb-2">
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>Verified AST Citations ({message.citations.length})</span>
+                <span>Source excerpts ({message.citations.length})</span>
               </div>
               <div className="flex flex-wrap items-center">
                 {message.citations.map((c, idx) => (
@@ -94,7 +94,7 @@ const MessageItem = ({ message, onCitationClick }) => {
                         customStyle={{
                           margin: 0,
                           padding: '1.1rem',
-                          background: '#0B0F19',
+                          background: '#101014',
                           fontSize: '0.85rem'
                         }}
                         {...props}

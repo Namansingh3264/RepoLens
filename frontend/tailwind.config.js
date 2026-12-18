@@ -18,8 +18,8 @@ export default {
         brand: {
           50: '#EEF2FF',
           100: '#E0E7FF',
-          500: '#6366F1',
-          600: '#4F46E5',
+          500: '#9675f4',
+          600: '#7854cf',
           700: '#4338CA'
         },
         accent: {
@@ -29,8 +29,8 @@ export default {
         }
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['Fira Code', 'JetBrains Mono', 'monospace']
+        sans: ['Space Grotesk Variable', 'system-ui', 'sans-serif'],
+        mono: ['IBM Plex Mono', 'monospace']
       }
     },
   },

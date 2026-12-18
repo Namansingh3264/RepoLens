@@ -1,4 +1,4 @@
-name: CodeChat CI Pipeline
+name: RepoLens CI
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend-tests:
-    name: Backend Lint & Unit Tests
+    name: Backend unit tests
     runs-on: ubuntu-latest
 
     steps:
@@ -33,7 +33,7 @@ jobs:
           pytest tests/ -v
 
   frontend-build:
-    name: Frontend Build & Typecheck
+    name: Frontend production build
     runs-on: ubuntu-latest
 
     steps:
@@ -50,7 +50,7 @@ jobs:
       - name: Install dependencies
         run: |
           cd frontend
-          npm install
+          npm ci
 
       - name: Build frontend production bundle
         run: |

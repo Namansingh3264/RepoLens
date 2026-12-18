@@ -1,5 +1,6 @@
 import os
 import gc
+from threading import Lock
 import httpx
 from typing import List, Dict, Any, Optional
 import chromadb
@@ -8,6 +9,7 @@ from app.config import settings
 
 class VectorService:
     _instance = None
+    _model_lock = Lock()
     _embedder = None
     _client = None
 
@@ -23,14 +25,15 @@ class VectorService:
     @classmethod
     def _get_local_embedder(cls):
         """Lazy loads SentenceTransformer with single-thread and memory safety"""
-        if cls._embedder is None:
-            try:
-                import torch
-                torch.set_num_threads(1)
-            except Exception:
-                pass
-            from sentence_transformers import SentenceTransformer
-            cls._embedder = SentenceTransformer(settings.EMBEDDING_MODEL_NAME)
+        with cls._model_lock:
+            if cls._embedder is None:
+                try:
+                    import torch
+                    torch.set_num_threads(1)
+                except Exception:
+                    pass
+                from sentence_transformers import SentenceTransformer
+                cls._embedder = SentenceTransformer(settings.EMBEDDING_MODEL_NAME)
         return cls._embedder
 
     def get_collection_name(self, repo_id: str) -> str:
@@ -38,10 +41,10 @@ class VectorService:
 
     def _generate_gemini_embeddings(self, texts: List[str]) -> Optional[List[List[float]]]:
         """Generates embeddings via Google Gemini text-embedding-004 API (0MB local RAM)"""
-        if not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY == "your_gemini_api_key_here":
+        if not settings.REMOTE_EMBEDDINGS or not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY == "your_gemini_api_key_here":
             return None
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:batchEmbedContents?key={settings.GEMINI_API_KEY}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_EMBEDDING_MODEL}:batchEmbedContents"
         embeddings = []
         batch_size = 50  # Gemini API limit per batch
 
@@ -52,13 +55,13 @@ class VectorService:
                     payload = {
                         "requests": [
                             {
-                                "model": "models/text-embedding-004",
+                                "model": f"models/{settings.GEMINI_EMBEDDING_MODEL}",
                                 "content": {"parts": [{"text": t[:2048]}]}
                             }
                             for t in batch_texts
                         ]
                     }
-                    resp = client.post(url, json=payload)
+                    resp = client.post(url, json=payload, headers={"x-goog-api-key": settings.GEMINI_API_KEY})
                     if resp.status_code == 200:
                         data = resp.json()
                         for item in data.get("embeddings", []):
@@ -72,17 +75,17 @@ class VectorService:
 
     def _generate_single_gemini_embedding(self, query: str) -> Optional[List[float]]:
         """Generates a single query embedding via Gemini API"""
-        if not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY == "your_gemini_api_key_here":
+        if not settings.REMOTE_EMBEDDINGS or not settings.GEMINI_API_KEY or settings.GEMINI_API_KEY == "your_gemini_api_key_here":
             return None
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key={settings.GEMINI_API_KEY}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_EMBEDDING_MODEL}:embedContent"
         try:
             with httpx.Client(timeout=15.0) as client:
                 payload = {
-                    "model": "models/text-embedding-004",
+                    "model": f"models/{settings.GEMINI_EMBEDDING_MODEL}",
                     "content": {"parts": [{"text": query[:2048]}]}
                 }
-                resp = client.post(url, json=payload)
+                resp = client.post(url, json=payload, headers={"x-goog-api-key": settings.GEMINI_API_KEY})
                 if resp.status_code == 200:
                     data = resp.json()
                     return data.get("embedding", {}).get("values")
@@ -96,19 +99,10 @@ class VectorService:
         all_embeddings = []
         batch_size = 16  # Low batch size to prevent Render OOM
 
-        try:
-            import torch
-            with torch.no_grad():
-                for i in range(0, len(texts), batch_size):
-                    batch_texts = texts[i : i + batch_size]
-                    embs = embedder.encode(batch_texts, show_progress_bar=False, batch_size=16)
-                    all_embeddings.extend(embs.tolist())
-                    gc.collect()
-        except Exception:
-            for i in range(0, len(texts), batch_size):
-                batch_texts = texts[i : i + batch_size]
-                embs = embedder.encode(batch_texts, show_progress_bar=False, batch_size=16)
-                all_embeddings.extend(embs.tolist())
+        for i in range(0, len(texts), batch_size):
+            batch_texts = texts[i : i + batch_size]
+            vectors = embedder.encode(batch_texts, show_progress_bar=False, batch_size=batch_size)
+            all_embeddings.extend(vectors.tolist())
 
         return all_embeddings
 
@@ -141,6 +135,10 @@ class VectorService:
 
         collection_name = self.get_collection_name(repo_id)
         
+        texts = [chunk["content"] for chunk in chunks]
+        embeddings = self._generate_gemini_embeddings(texts)
+        backend = "gemini" if embeddings else "local"
+
         # Delete existing collection if re-indexing
         try:
             self._client.delete_collection(collection_name)
@@ -149,11 +147,9 @@ class VectorService:
 
         collection = self._client.get_or_create_collection(
             name=collection_name,
-            metadata={"repo_id": repo_id, "hnsw:space": "cosine"}
+            metadata={"repo_id": repo_id, "hnsw:space": "cosine", "embedding_backend": backend,
+                      "embedding_model": settings.GEMINI_EMBEDDING_MODEL if backend == "gemini" else settings.EMBEDDING_MODEL_NAME}
         )
-
-        texts = [chunk["content"] for chunk in chunks]
-        embeddings = self.generate_embeddings(texts)
 
         ids = [f"{chunk['file_path']}#L{chunk['start_line']}-L{chunk['end_line']}" for chunk in chunks]
         metadatas = [
@@ -173,7 +169,8 @@ class VectorService:
             collection.add(
                 ids=ids[i : i + batch_size],
                 documents=texts[i : i + batch_size],
-                embeddings=embeddings[i : i + batch_size],
+                embeddings=(embeddings[i : i + batch_size] if embeddings else
+                            self._generate_local_embeddings(texts[i : i + batch_size])),
                 metadatas=metadatas[i : i + batch_size]
             )
 
@@ -187,10 +184,29 @@ class VectorService:
         except Exception:
             return []
 
+        from app.services.bm25_service import BM25Service
+        if repo_id not in BM25Service._indexes and collection.count():
+            stored = collection.get(include=["documents", "metadatas"])
+            BM25Service.index_chunks(repo_id, [
+                {**meta, "content": doc} for meta, doc in zip(stored["metadatas"], stored["documents"])
+            ])
+
         if collection.count() == 0:
             return []
 
-        query_embedding = self.generate_query_embedding(query)
+        backend = (collection.metadata or {}).get("embedding_backend")
+        saved_model = (collection.metadata or {}).get("embedding_model")
+        current_model = settings.GEMINI_EMBEDDING_MODEL if backend == "gemini" else settings.EMBEDDING_MODEL_NAME
+        if saved_model and saved_model != current_model:
+            raise RuntimeError("Embedding model changed. Reindex this repository before searching.")
+        if backend == "local":
+            query_embedding = self._get_local_embedder().encode([query])[0].tolist()
+        elif backend == "gemini":
+            query_embedding = self._generate_single_gemini_embedding(query)
+            if not query_embedding:
+                raise RuntimeError("The embedding provider used by this index is unavailable.")
+        else:
+            query_embedding = self.generate_query_embedding(query)
         results = collection.query(
             query_embeddings=[query_embedding],
             n_results=min(top_k, collection.count())

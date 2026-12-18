@@ -1,6 +1,6 @@
 from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 class CitationItem(BaseModel):
     file_path: str
@@ -32,4 +32,4 @@ class ChatMessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class ChatQueryRequest(BaseModel):
-    query: str
+    query: str = Field(min_length=1, max_length=4096)

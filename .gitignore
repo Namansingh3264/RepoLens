@@ -55,3 +55,13 @@ frontend/.env
 *.swo
 .DS_Store
 Thumbs.db
+.venv-tools/
+# Build, cache and deployment-local files
+.vercel/
+*.log
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+.env.*
+!.env.example

@@ -1,3 +1,6 @@
+import asyncio
+import uuid
+from pathlib import Path
 import os
 import shutil
 import hashlib
@@ -20,20 +23,25 @@ from app.schemas.repository import (
     ExplainSymbolRequest
 )
 from app.core.dependencies import get_current_user
-from app.services.git_service import GitService
+from app.services.git_service import GitService, MAX_ZIP_SIZE_BYTES, remove_checkout
 from app.services.parser_service import ParserService
 from app.services.vector_service import VectorService
 from app.services.bm25_service import BM25Service
-from app.services.llm_provider import LLMProvider
+from app.services.llm_provider import LLMProvider, ProviderUnavailable
 from app.utils.file_filters import is_ignored_path, detect_language, is_binary_file
 
 router = APIRouter(prefix="/repos", tags=["Repositories"])
 
 # In-memory progress tracker for real-time status polling
 indexing_progress = {}
+indexing_slot = asyncio.Semaphore(1)
 
 async def process_repository_indexing(repo_id: str):
-    """Background worker for cloning/scanning, AST chunking, and embedding generation"""
+    async with indexing_slot:
+        await index_repository(repo_id)
+
+
+async def index_repository(repo_id: str):
     async with AsyncSessionLocal() as db:
         result = await db.execute(select(Repository).where(Repository.id == repo_id))
         repo = result.scalars().first()
@@ -47,8 +55,8 @@ async def process_repository_indexing(repo_id: str):
 
             # Step 1: Clone or extract
             if repo.source_type == "github":
-                indexing_progress[repo_id] = {"status": "indexing", "progress": 25, "step": "Cloning repository from GitHub..."}
-                success, msg = GitService.clone_repository(repo.source_url, repo.storage_path, repo.default_branch)
+                indexing_progress[repo_id] = {"status": "indexing", "progress": 25, "step": "Downloading repository snapshot..."}
+                success, msg = await asyncio.to_thread(GitService.clone_repository, repo.source_url, repo.storage_path, repo.default_branch)
                 if not success:
                     raise Exception(msg)
             
@@ -71,6 +79,8 @@ async def process_repository_indexing(repo_id: str):
                     full_path = os.path.join(root, file_name)
                     rel_path = os.path.relpath(full_path, repo.storage_path).replace("\\", "/")
 
+                    if Path(full_path).is_symlink() or not Path(full_path).resolve().is_relative_to(Path(repo.storage_path).resolve()):
+                        continue
                     if is_ignored_path(rel_path) or is_binary_file(full_path):
                         continue
 
@@ -93,7 +103,7 @@ async def process_repository_indexing(repo_id: str):
                         # Chunk file
                         if len(all_chunks) < max_total_chunks:
                             chunks = ParserService.chunk_file(full_path, content, rel_path)
-                            all_chunks.extend(chunks)
+                            all_chunks.extend(chunks[:max_total_chunks - len(all_chunks)])
 
                         file_records.append(RepoFile(
                             repo_id=repo.id,
@@ -125,7 +135,7 @@ async def process_repository_indexing(repo_id: str):
             indexing_progress[repo_id] = {"status": "indexing", "progress": 85, "step": f"Generating vector embeddings for {len(all_chunks)} chunks..."}
             
             vector_service = VectorService()
-            vector_service.index_chunks(repo.id, all_chunks)
+            await asyncio.to_thread(vector_service.index_chunks, repo.id, all_chunks)
             BM25Service.index_chunks(repo.id, all_chunks)
 
             # Update repository state
@@ -139,6 +149,8 @@ async def process_repository_indexing(repo_id: str):
             indexing_progress[repo_id] = {"status": "ready", "progress": 100, "step": "Repository ready for chat!"}
 
         except Exception as e:
+            await db.rollback()
+            await db.refresh(repo)
             repo.status = "failed"
             repo.error_message = str(e)
             await db.commit()
@@ -162,12 +174,15 @@ async def index_github_repo(
     db: AsyncSession = Depends(get_db)
 ):
     # Normalize repo URL & branch
-    clean_url, branch = GitService.normalize_github_url(req.github_url, req.branch or "main")
+    try:
+        clean_url, branch = GitService.normalize_github_url(req.github_url, req.branch or "main")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     repo_name = clean_url.split("/")[-1].replace(".git", "")
     if not repo_name:
         repo_name = "github-repo"
 
-    storage_path = os.path.join(settings.STORAGE_DIR, f"{current_user.id}_{repo_name}")
+    storage_path = os.path.join(settings.STORAGE_DIR, uuid.uuid4().hex)
 
     repo = Repository(
         user_id=current_user.id,
@@ -193,18 +208,23 @@ async def upload_zip_repo(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    if not file.filename.endswith(".zip"):
+    if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only .zip files are supported")
 
-    repo_name = os.path.splitext(file.filename)[0]
-    temp_zip_path = os.path.join(settings.STORAGE_DIR, f"temp_{current_user.id}_{file.filename}")
-    storage_path = os.path.join(settings.STORAGE_DIR, f"{current_user.id}_{repo_name}")
+    repo_name = Path(file.filename).stem[:255]
+    temp_zip_path = os.path.join(settings.STORAGE_DIR, f"{uuid.uuid4().hex}.zip")
+    storage_path = os.path.join(settings.STORAGE_DIR, uuid.uuid4().hex)
 
     try:
         with open(temp_zip_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+            size = 0
+            while block := await file.read(1024 * 1024):
+                size += len(block)
+                if size > MAX_ZIP_SIZE_BYTES:
+                    raise HTTPException(413, "ZIP exceeds the 50 MiB upload limit.")
+                buffer.write(block)
 
-        success, msg = GitService.extract_zip(temp_zip_path, storage_path)
+        success, msg = await asyncio.to_thread(GitService.extract_zip, temp_zip_path, storage_path)
         if not success:
             raise HTTPException(status_code=400, detail=msg)
     finally:
@@ -265,6 +285,13 @@ async def reindex_repository(
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
 
+    from sqlalchemy import update
+    changed = await db.execute(update(Repository).where(
+        Repository.id == repo.id, Repository.status.in_(["ready", "failed"])
+    ).values(status="pending", error_message=None))
+    if changed.rowcount != 1:
+        raise HTTPException(409, "Indexing is already in progress.")
+    await db.commit()
     background_tasks.add_task(process_repository_indexing, repo.id)
     return {"message": "Re-indexing started in background"}
 
@@ -296,6 +323,15 @@ async def get_file_tree(
     return tree_nodes
 
 
+async def indexed_file(db, repo, path):
+    entry = await db.scalar(select(RepoFile.id).where(RepoFile.repo_id == repo.id, RepoFile.file_path == path))
+    root = Path(repo.storage_path).resolve()
+    target = (root / path).resolve()
+    if not entry or not target.is_relative_to(root) or not target.is_file():
+        raise HTTPException(404, "File not found")
+    return target
+
+
 @router.get("/{repo_id}/file", response_model=FileContentResponse)
 async def get_file_content(
     repo_id: str,
@@ -308,13 +344,8 @@ async def get_file_content(
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
 
-    # Prevent path traversal
-    normalized_path = os.path.normpath(path).lstrip("/\\")
-    full_path = os.path.abspath(os.path.join(repo.storage_path, normalized_path))
-    repo_storage_abs = os.path.abspath(repo.storage_path)
-
-    if not full_path.startswith(repo_storage_abs) or not os.path.exists(full_path):
-        raise HTTPException(status_code=404, detail="File not found")
+    full_path = await indexed_file(db, repo, path)
+    normalized_path = path
 
     try:
         with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -343,28 +374,12 @@ async def explain_symbol(
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
 
-    snippet = req.code_snippet
-    start_line = req.start_line or 1
-    end_line = req.end_line or 1
-
-    # If code snippet not provided, read lines directly from disk
-    if not snippet or not snippet.strip():
-        normalized_path = os.path.normpath(req.file_path).lstrip("/\\")
-        full_path = os.path.abspath(os.path.join(repo.storage_path, normalized_path))
-        repo_storage_abs = os.path.abspath(repo.storage_path)
-        if full_path.startswith(repo_storage_abs) and os.path.exists(full_path):
-            try:
-                with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
-                    file_lines = f.readlines()
-                    end_line = req.end_line or len(file_lines)
-                    s_idx = max(0, start_line - 1)
-                    e_idx = min(len(file_lines), end_line)
-                    snippet = "".join(file_lines[s_idx:e_idx])
-            except Exception:
-                pass
-
-    if not snippet or not snippet.strip():
-        snippet = "# [File content or line selection empty]"
+    full_path = await indexed_file(db, repo, req.file_path)
+    lines = full_path.read_text(encoding="utf8", errors="replace").splitlines()
+    start_line, end_line = req.start_line, req.end_line
+    if not 1 <= start_line <= end_line <= len(lines):
+        raise HTTPException(422, "Select a valid range of source lines.")
+    snippet = "\n".join(lines[start_line - 1:end_line])
 
     prompt = (
         f"Explain the following code snippet from `{req.file_path}` (Lines {start_line}-{end_line}) "
@@ -373,8 +388,13 @@ async def explain_symbol(
     )
 
     explanation = ""
-    async for token in LLMProvider.stream_completion(prompt=prompt, system_prompt="You are an expert code analyst."):
-        explanation += token
+    try:
+        async for token in LLMProvider.stream_completion(prompt=prompt, system_prompt="You are an expert code analyst."):
+            explanation += token
+    except ProviderUnavailable:
+        explanation = "Model provider unavailable. Local source analysis follows.\n\n"
+        async for token in LLMProvider._synthesize_snippet_explanation(req.file_path, start_line, end_line, snippet):
+            explanation += token
 
     return {"explanation": explanation}
 
@@ -390,12 +410,15 @@ async def delete_repository(
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
 
+    if repo.status in {"indexing", "pending"}:
+        raise HTTPException(409, "Indexing is in progress.")
+
     # Clean disk files
     if os.path.exists(repo.storage_path):
         try:
-            shutil.rmtree(repo.storage_path)
-        except Exception:
-            pass
+            remove_checkout(repo.storage_path)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(500, "Could not remove repository files.") from exc
 
     # Clean vector store and BM25
     VectorService().delete_collection(repo.id)

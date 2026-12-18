@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import api from '../../services/api';
 import { useNavigate } from 'react-router-dom';
 import { 
   FolderGit2, 
@@ -14,7 +15,18 @@ import { useRepo } from '../../context/RepoContext';
 
 const RepoCard = ({ repo }) => {
   const navigate = useNavigate();
-  const { selectRepo, deleteRepo, activeRepo } = useRepo();
+  const { selectRepo, deleteRepo, activeRepo, fetchRepositories } = useRepo();
+
+  const [error, setError] = useState('');
+  const reindex = async () => {
+    setError('');
+    try {
+      await api.post(`/repos/${repo.id}/reindex`);
+      await fetchRepositories();
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not reindex the repository.');
+    }
+  };
 
   const handleOpenChat = () => {
     selectRepo(repo);
@@ -32,7 +44,7 @@ const RepoCard = ({ repo }) => {
       <div>
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center space-x-3">
-            <div className="w-11 h-11 rounded-2xl bg-white/90 dark:bg-[#1A2B45] border border-white/60 dark:border-slate-700 flex items-center justify-center text-[var(--accent)] shadow-sm flex-shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-white/90 dark:bg-[#6543b9] border border-white/60 dark:border-slate-700 flex items-center justify-center text-[var(--accent)] shadow-sm flex-shrink-0">
               <FolderGit2 className="w-5 h-5" />
             </div>
             <div>
@@ -82,6 +94,7 @@ const RepoCard = ({ repo }) => {
         </div>
       </div>
 
+      {(error || repo.error_message) && <p role="alert" className="my-2 text-sm text-rose-400">{error || repo.error_message}</p>}
       {/* Action Footer */}
       <div className="flex items-center justify-between pt-3 border-t border-slate-200/40 dark:border-slate-700/40">
         <div className="flex items-center space-x-1.5 text-[11px] text-[var(--muted)] font-mono">
@@ -90,8 +103,10 @@ const RepoCard = ({ repo }) => {
         </div>
 
         <div className="flex items-center space-x-2">
+          {['failed', 'ready'].includes(repo.status) && <button className="text-xs text-[var(--accent)]" onClick={reindex}>Reindex</button>}
           <button
-            onClick={() => deleteRepo(repo.id)}
+            disabled={['indexing', 'pending'].includes(repo.status)}
+            onClick={() => deleteRepo(repo.id).catch(() => setError('Could not delete the repository.'))}
             title="Delete repository"
             className="p-2 rounded-full text-[var(--muted)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
           >
@@ -100,7 +115,7 @@ const RepoCard = ({ repo }) => {
           <button
             onClick={handleOpenChat}
             disabled={repo.status !== 'ready'}
-            className="flex items-center space-x-1.5 px-4 py-1.5 rounded-full bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white text-xs font-semibold shadow-md transition-all disabled:opacity-40 active:scale-95"
+            className="flex items-center space-x-1.5 px-4 py-1.5 rounded-full bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white text-xs font-semibold shadow-md transition-all disabled:opacity-40 active:scale-95"
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span>Chat</span>

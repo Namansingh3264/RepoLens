@@ -10,7 +10,7 @@ if settings.DATABASE_URL.startswith("sqlite"):
 
 engine = create_async_engine(
     settings.DATABASE_URL,
-    echo=(settings.APP_ENV == "development"),
+    echo=False,
     connect_args=connect_args
 )
 

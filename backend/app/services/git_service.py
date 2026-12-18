@@ -1,104 +1,120 @@
-import os
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
+import stat
+import tempfile
+import time
+from urllib.parse import quote
+import httpx
 import zipfile
-import git
-from typing import Tuple
 
-MAX_ZIP_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB limit
+MAX_ZIP_SIZE_BYTES = 50 * 1024 * 1024
+MAX_EXPANDED_BYTES = 150 * 1024 * 1024
+MAX_MEMBERS = 5000
+
+
+def remove_checkout(target):
+    import os
+    from app.config import settings
+
+    target = Path(target).resolve()
+    if target.parent != Path(settings.STORAGE_DIR).resolve():
+        raise ValueError("Invalid repository storage location.")
+
+    def retry_readonly(function, path, error):
+        if not isinstance(error[1], PermissionError):
+            raise error[1]
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        function(path)
+
+    shutil.rmtree(target, onerror=retry_readonly)
+
 
 class GitService:
     @staticmethod
-    def normalize_github_url(raw_url: str, branch: str = "main") -> Tuple[str, str]:
-        """Normalizes various GitHub URL formats into a cloneable HTTPS URL and extracts branch if present"""
-        clean_url = raw_url.strip().rstrip("/")
-        detected_branch = branch
-
-        if clean_url.startswith("git@github.com:"):
-            clean_url = "https://github.com/" + clean_url.replace("git@github.com:", "")
-        elif not clean_url.startswith("http://") and not clean_url.startswith("https://"):
-            clean_url = "https://" + clean_url
-
-        # Check if URL contains /tree/<branch> or /blob/<branch>
-        tree_match = re.search(r"^(https?://github\.com/[^/]+/[^/]+)/(?:tree|blob)/([^/]+)", clean_url)
-        if tree_match:
-            clean_url = tree_match.group(1)
-            detected_branch = tree_match.group(2)
-
-        # Strip .git suffix if present for clean comparison
-        if clean_url.endswith(".git"):
-            clean_url = clean_url[:-4]
-
-        return clean_url, detected_branch
+    def normalize_github_url(raw_url, branch="main"):
+        url = raw_url.strip().rstrip("/")
+        url = re.sub(r"^git@github\.com:", "https://github.com/", url)
+        match = re.fullmatch(
+            r"(?:https?://)?(github\.com|gitlab\.com)/([\w.-]+)/([\w.-]+)(?:/(?:tree|blob)/([\w.-]+)(?:/.*)?)?", url, re.ASCII
+        )
+        if not match or any(part in {".", ".."} for part in match.groups()[:3]):
+            raise ValueError("Enter a public GitHub or GitLab repository URL.")
+        host, owner, repo, detected_branch = match.groups()
+        branch = detected_branch or branch
+        if not re.fullmatch(r"[\w][\w./-]{0,180}", branch) or ".." in branch:
+            raise ValueError("Invalid branch name.")
+        repo = repo.removesuffix(".git")
+        if not repo or repo in {".", ".."}:
+            raise ValueError("Invalid repository name.")
+        return f"https://{host}/{owner}/{repo}", branch
 
     @staticmethod
-    def clone_repository(github_url: str, target_dir: str, branch: str = "main") -> Tuple[bool, str]:
-        """Clones a GitHub repository safely with shallow depth and automatic branch fallback"""
+    def clone_repository(github_url, target_dir, branch="main"):
+        """Fetch the public source snapshot with the same expansion limits as a ZIP upload."""
+        from app.config import settings
+
+        url, branch = GitService.normalize_github_url(github_url, branch)
+        target = Path(target_dir).resolve()
+        storage = Path(settings.STORAGE_DIR).resolve()
+        if target.parent != storage:
+            return False, "Invalid repository storage location."
+        host, owner, repo = url.removeprefix("https://").split("/")
+        deadline = time.monotonic() + 90
         try:
-            if os.path.exists(target_dir):
-                shutil.rmtree(target_dir, ignore_errors=True)
-            os.makedirs(target_dir, exist_ok=True)
-            
-            clean_url, target_branch = GitService.normalize_github_url(github_url, branch)
-            
-            if not ("github.com/" in clean_url.lower() or "gitlab.com/" in clean_url.lower()):
-                return False, "Invalid repository URL. Must be a valid GitHub or GitLab repository link."
-            
-            # Clone with depth=1 for speed, low memory, and minimal disk footprint
-            try:
-                git.Repo.clone_from(
-                    clean_url,
-                    target_dir,
-                    branch=target_branch,
-                    depth=1,
-                    single_branch=True
-                )
-                return True, f"Successfully cloned repository branch '{target_branch}'"
-            except Exception:
-                # Fallback: Clone default repository branch without explicit branch name
-                git.Repo.clone_from(
-                    clean_url,
-                    target_dir,
-                    depth=1,
-                    single_branch=True
-                )
-                return True, "Successfully cloned default repository branch"
-        except Exception as e:
-            return False, f"Git clone failed: {str(e)}"
+            with tempfile.TemporaryDirectory(dir=storage) as work, httpx.Client(timeout=20) as client:
+                archive = Path(work) / "snapshot.zip"
+                for ref in dict.fromkeys([branch, "HEAD"]):
+                    ref = quote(ref, safe="/")
+                    source = (f"https://codeload.github.com/{owner}/{repo}/zip/{ref}" if host == "github.com"
+                              else f"{url}/-/archive/{ref}/{repo}.zip")
+                    with client.stream("GET", source) as response:
+                        if response.status_code == 404:
+                            continue
+                        response.raise_for_status()
+                        size = 0
+                        with archive.open("wb") as output:
+                            for block in response.iter_bytes(65536):
+                                size += len(block)
+                                if size > MAX_ZIP_SIZE_BYTES or time.monotonic() > deadline:
+                                    return False, "Repository exceeds the download size or time limit."
+                                output.write(block)
+                    staged = Path(work) / "source"
+                    success, message = GitService.extract_zip(archive, staged)
+                    if not success:
+                        return False, message
+                    if target.exists():
+                        remove_checkout(target)
+                    staged.rename(target)
+                    return True, "Repository downloaded."
+            return False, "Public repository or branch could not be found."
+        except (OSError, httpx.HTTPError):
+            return False, "Repository download failed. Check the URL and network connection."
 
     @staticmethod
-    def extract_zip(zip_path: str, target_dir: str) -> Tuple[bool, str]:
-        """Safely extracts ZIP archive preventing Zip-Slip (path traversal) vulnerability"""
+    def extract_zip(zip_path, target_dir):
+        root = Path(target_dir).resolve()
         try:
-            if os.path.exists(target_dir):
-                shutil.rmtree(target_dir)
-            os.makedirs(target_dir, exist_ok=True)
-            
-            # Check file size
-            if os.path.getsize(zip_path) > MAX_ZIP_SIZE_BYTES:
-                return False, "ZIP file exceeds maximum allowed size (50MB)"
-                
-            target_dir_abs = os.path.abspath(target_dir)
-            
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                for member in zip_ref.infolist():
-                    # Security check: Prevent Zip Slip (e.g., ../../evil.sh)
-                    member_path = os.path.abspath(os.path.join(target_dir, member.filename))
-                    if not member_path.startswith(target_dir_abs):
-                        return False, f"Malicious archive detected: Path traversal attempt '{member.filename}'"
-                
-                zip_ref.extractall(target_dir)
-                
-            # If zip contained a single root folder, unnest it
-            extracted_items = [os.path.join(target_dir, item) for item in os.listdir(target_dir)]
-            if len(extracted_items) == 1 and os.path.isdir(extracted_items[0]):
-                single_folder = extracted_items[0]
-                for item in os.listdir(single_folder):
-                    shutil.move(os.path.join(single_folder, item), target_dir)
-                os.rmdir(single_folder)
-                
-            return True, "Successfully extracted archive"
-        except zipfile.BadZipFile:
-            return False, "Invalid or corrupted ZIP file"
-        except Exception as e:
-            return False, f"Extraction failed: {str(e)}"
+            if Path(zip_path).stat().st_size > MAX_ZIP_SIZE_BYTES:
+                return False, "ZIP exceeds the 50 MiB upload limit."
+            with zipfile.ZipFile(zip_path) as archive:
+                members = archive.infolist()
+                if len(members) > MAX_MEMBERS or sum(m.file_size for m in members) > MAX_EXPANDED_BYTES:
+                    return False, "Archive exceeds extraction limits."
+                for member in members:
+                    path = PureWindowsPath(member.filename)
+                    if (path.anchor or ".." in path.parts or any(":" in part or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved() for part in path.parts)
+                            or stat.S_ISLNK(member.external_attr >> 16)):
+                        return False, "Unsupported archive entry."
+                root.mkdir(parents=True, exist_ok=False)
+                archive.extractall(root)
+            children = list(root.iterdir())
+            if len(children) == 1 and children[0].is_dir():
+                folder = children[0]
+                if not (folder / folder.name).exists():
+                    for item in folder.iterdir():
+                        item.rename(root / item.name)
+                    folder.rmdir()
+            return True, "Archive extracted."
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
+            return False, f"Cannot extract archive: {exc}"

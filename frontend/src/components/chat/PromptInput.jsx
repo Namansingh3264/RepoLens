@@ -56,7 +56,7 @@ const PromptInput = ({ onSend, onStop, disabled, isStreaming }) => {
           <button
             type="submit"
             disabled={!query.trim() || disabled}
-            className="w-10 h-10 rounded-full bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white shadow-md transition-all disabled:opacity-30 flex items-center justify-center flex-shrink-0 active:scale-95"
+            className="w-10 h-10 rounded-full bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white shadow-md transition-all disabled:opacity-30 flex items-center justify-center flex-shrink-0 active:scale-95"
             title="Send query"
           >
             <ChevronRight className="w-5 h-5" />
@@ -66,7 +66,7 @@ const PromptInput = ({ onSend, onStop, disabled, isStreaming }) => {
 
       <div className="flex items-center justify-between px-4 mt-2 text-[11px] text-[var(--muted)] font-mono">
         <span className="hidden sm:inline">Press <kbd className="px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Enter</kbd> to send, <kbd className="px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Shift + Enter</kbd> for newline</span>
-        <span className="sm:hidden">ConSentinel AST Engine</span>
+        <span className="sm:hidden">RepoLens AST Engine</span>
         <span className="flex items-center space-x-1 text-[var(--accent)] font-semibold">
           <Sparkles className="w-3 h-3" />
           <span>Hybrid AST + BM25 RRF</span>

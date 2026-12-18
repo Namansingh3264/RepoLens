@@ -1,5 +1,5 @@
 {
-  "name": "codechat-frontend",
+  "name": "repolens-frontend",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -9,8 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "axios": "^1.6.8",
     "clsx": "^2.1.0",
+    "gsap": "^3.15.1",
     "lucide-react": "^0.359.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

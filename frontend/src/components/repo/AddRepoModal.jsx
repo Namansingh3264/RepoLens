@@ -153,7 +153,7 @@ const AddRepoModal = ({ onClose }) => {
             <button
               type="submit"
               disabled={loading || success}
-              className="w-full py-3.5 bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white font-semibold rounded-full text-sm shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-50 mt-4 active:scale-95"
+              className="w-full py-3.5 bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white font-semibold rounded-full text-sm shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-50 mt-4 active:scale-95"
             >
               {loading ? (
                 <>
@@ -192,7 +192,7 @@ const AddRepoModal = ({ onClose }) => {
             <button
               type="submit"
               disabled={loading || !zipFile || success}
-              className="w-full py-3.5 bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white font-semibold rounded-full text-sm shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-50 mt-4 active:scale-95"
+              className="w-full py-3.5 bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white font-semibold rounded-full text-sm shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-50 mt-4 active:scale-95"
             >
               {loading ? (
                 <>

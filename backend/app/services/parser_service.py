@@ -98,7 +98,8 @@ class ParserService:
             try:
                 lang = get_language(language)
                 parser = get_parser(language)
-                tree = parser.parse(bytes(content, "utf8"))
+                source = content.encode("utf8")
+                tree = parser.parse(source)
                 query = lang.query(TREE_SITTER_QUERIES[language])
                 captures = query.captures(tree.root_node)
 
@@ -114,11 +115,11 @@ class ParserService:
                         symbol_name = "anonymous"
                         for child in node.children:
                             if child.type in ("identifier", "type_identifier", "property_identifier", "field_identifier"):
-                                symbol_name = content[child.start_byte:child.end_byte]
+                                symbol_name = source[child.start_byte:child.end_byte].decode("utf8")
                                 break
 
-                        chunk_text = content[node.start_byte:node.end_byte]
-                        if len(chunk_text.strip()) > 10:
+                        chunk_text = source[node.start_byte:node.end_byte].decode("utf8")
+                        if chunk_text.strip():
                             chunks.append({
                                 "file_path": rel_path,
                                 "start_line": start_line,
@@ -141,7 +142,7 @@ class ParserService:
                         if uncovered_start is not None:
                             block_lines = lines[uncovered_start - 1 : idx - 1]
                             block_text = "\n".join(block_lines)
-                            if len(block_text.strip()) > 30:
+                            if block_text.strip():
                                 chunks.append({
                                     "file_path": rel_path,
                                     "start_line": uncovered_start,
@@ -156,7 +157,7 @@ class ParserService:
                 if uncovered_start is not None and uncovered_start <= total_lines:
                     block_lines = lines[uncovered_start - 1 : total_lines]
                     block_text = "\n".join(block_lines)
-                    if len(block_text.strip()) > 30:
+                    if block_text.strip():
                         chunks.append({
                             "file_path": rel_path,
                             "start_line": uncovered_start,

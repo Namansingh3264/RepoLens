@@ -1,216 +1,92 @@
-# CodeChat AI - Intelligent Codebase Assistant
+# RepoLens
 
-Production-Grade RAG-Powered Developer Assistant with Tree-Sitter AST Parsing, Hybrid Dense-Sparse Retrieval, and Verifiable Line Citations.
+**Intelligent Codebase Understanding Engine**
 
----
+[Project repository](https://github.com/Namansingh3264/RepoLens)
 
-## Live Demo
+![RepoLens landing page](docs/images/landing.png)
 
-- Public Web App & Mobile PWA: https://code-chat-ai-steel.vercel.app/
-- API Documentation: http://localhost:8000/docs
+RepoLens turns a public source repository or local ZIP into a searchable workspace. Ask a question, inspect the retrieved lines, follow module imports, and evaluate retrieval against files you expect to find. Accounts, source files, embeddings and conversations live on your own backend.
 
----
+## Run on Windows
 
-## Overview
+Use Python 3.11, Node.js 20 or newer, and two PowerShell terminals. The first model download needs internet access. Allow several gigabytes for Python packages, model caches and indexes.
 
-CodeChat AI is a developer-first AI assistant that allows engineers to connect any GitHub repository or local codebase and ask natural language questions (for example, "Where is authentication handled?", "Explain the payment webhook flow", or "Find potential memory leaks").
+From the repository root in the first terminal:
 
-Unlike naive RAG systems that blindly split raw source code every N characters, CodeChat AI uses Tree-Sitter AST parsing to divide code into functional units (functions, classes, methods, interfaces) with exact line number references.
-
-### Core Features
-
-- AST-Aware Semantic Chunking: Analyzes code structure using Tree-Sitter across Python, JavaScript, TypeScript, Go, Java, and C++.
-- Hybrid Retrieval (RRF): Dense neural embeddings (`sentence-transformers/all-MiniLM-L6-v2`) and Sparse keyword search (`Rank-BM25`) combined via Reciprocal Rank Fusion.
-- Strict Anti-Hallucination Policy: All answers are strictly grounded in retrieved codebase context. If relevant code is not found, the system explicitly states it.
-- Exact Line Citations: Clickable citation references (e.g., `[backend/app/auth.py:L15-L42]`) open the exact file and highlight the relevant code block.
-- Interactive Architecture Graph: Visual dependency and file relationship explorer powered by ReactFlow.
-- RAG Benchmarking Suite: Built-in automated evaluation dashboard measuring Precision@5, Context Recall, Faithfulness, and Retrieval Latency.
-- Mobile PWA Support: Standalone Progressive Web App installable on Android, iOS, Windows, and macOS with bottom navigation tabs and offline caching.
-- Pluggable LLM Providers: Switch between Google Gemini, Groq (Llama-3), or local Ollama with zero code changes.
-
----
-
-## System Architecture
-
-```mermaid
-flowchart LR
-    subgraph Ingestion["1. Ingestion Pipeline"]
-        A[Git Clone / Upload] --> B[Tree-Sitter AST Parser]
-        B --> C[Dense Embedder: all-MiniLM-L6-v2]
-        B --> D[Sparse BM25 Indexer]
-        C --> E[(ChromaDB Vector Store)]
-        D --> F[(In-Memory BM25 Index)]
-    end
-
-    subgraph Query["2. Hybrid RAG Query Pipeline"]
-        G[User Question] --> H[Dense Vector Search]
-        G --> I[BM25 Keyword Search]
-        H & I --> J[Reciprocal Rank Fusion - RRF]
-        J --> K[Prompt + Anti-Hallucination Guard]
-        K --> L[LLM: Gemini / Groq / Ollama]
-        L --> M[SSE Real-Time Stream + Citations]
-    end
-```
-
----
-
-## Tech Stack
-
-| Layer | Technologies | Purpose |
-| :--- | :--- | :--- |
-| Frontend | React 18, Vite, Tailwind CSS, Lucide Icons | Responsive UI, modern glassmorphism design, mobile PWA |
-| Visualizations | ReactFlow, Prism Syntax Highlighter | Interactive dependency graphs and syntax-highlighted code viewer |
-| Backend | Python 3.11, FastAPI, Pydantic v2 | High-concurrency async endpoints, Server-Sent Events (SSE) streaming |
-| Code Parsing | Tree-Sitter & GitPython | Syntax-aware AST extraction and Git repository cloning |
-| Embeddings | sentence-transformers/all-MiniLM-L6-v2 | Fast, local 384-dimensional vector embedding generation |
-| Vector DB | ChromaDB | Embedded persistent vector database |
-| Keyword Search | Rank-BM25 | Code-aware tokenization for exact variable and function lookups |
-| Database | SQLAlchemy + SQLite / PostgreSQL | User authentication, repository index metadata, chat sessions |
-| DevOps & PWA | Docker, Docker Compose, Web App Manifest | Containerized deployment and installable progressive web app |
-
----
-
-## Quickstart & Local Setup
-
-### Prerequisites
-
-- Node.js >= 18 and npm
-- Python >= 3.10
-- Git
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/your-username/codechat-ai.git
-cd codechat-ai
-```
-
-### 2. Backend Setup
-
-```bash
+```powershell
 cd backend
-
-# Create and activate virtual environment
-python -m venv venv
-.\venv\Scripts\activate      # Windows (macOS/Linux: source venv/bin/activate)
-
-# Install Python dependencies
-pip install -r requirements.txt
-
-# Configure environment variables
-cp .env.example .env
-# Edit .env and insert your GEMINI_API_KEY (free at https://aistudio.google.com/)
-
-# Run backend test suite
-pytest tests/ -v
-
-# Start FastAPI server
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Backend API will be running at: `http://localhost:8000`
-Swagger Interactive API docs: `http://localhost:8000/docs`
+For a **fresh checkout**, generate the ignored configuration once. Preserve the existing file and signing key when restarting an installation.
 
-### 3. Frontend Setup
+```powershell
+if (-not (Test-Path .env)) {
+    .\.venv\Scripts\python.exe -c "from pathlib import Path; import secrets; Path('.env').write_text(Path('.env.example').read_text().replace('SECRET_KEY=', 'SECRET_KEY='+secrets.token_urlsafe(48), 1))"
+}
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
 
-In a new terminal window:
+From the repository root in the second terminal:
 
-```bash
+```powershell
 cd frontend
-
-# Install Node.js dependencies
-npm install
-
-# Start Vite development server
-npm run dev
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1
 ```
 
-Frontend will be running at: `http://localhost:5173`
+Open [the workspace](http://127.0.0.1:5173). Create an account and choose **Connect Repository / Upload ZIP**. Once indexing reaches **ready**, open Chat, Architecture, Benchmarks or Docs. Interactive API schemas are available in [FastAPI docs](http://127.0.0.1:8000/docs).
 
-> Keep both terminals running while using the local app. Closing the VS Code terminal, stopping Vite, or closing the computer makes `localhost:5173` unavailable. A PWA install creates a shortcut to this URL; it does not host the application independently.
+This checkout already has a Python 3.11 environment, a generated local secret and MiniLM weights under `backend/data/models`. On this machine start Uvicorn directly using the environment above.
 
-For a local app that keeps running after the development terminal is closed, use the production containers from the repository root:
+## Configuration
 
-```bash
-docker compose up -d --build
-```
+Read configuration relative to the backend working directory. Browser variables are public build inputs. Keep credentials exclusively in the backend environment.
 
-Open `http://localhost` after the containers report healthy. To stop them, run `docker compose down`. This still requires Docker Desktop to be running.
+| Variable | Purpose |
+| --- | --- |
+| APP_ENV | Environment label reported by the health endpoint |
+| SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES | JWT signing secret, signing algorithm (HS256 by default) and token lifetime |
+| ALLOWED_ORIGINS | Comma-separated exact browser origins for cross-origin clients |
+| DATABASE_URL | Async SQLAlchemy connection URL. The verified configuration uses SQLite and aiosqlite |
+| STORAGE_DIR, CHROMA_PERSIST_DIR | Persistent source checkout and dense index directories |
+| EMBEDDING_MODEL_NAME | SentenceTransformer model identifier or local model directory |
+| LLM_PROVIDER | `local`, `gemini`, `groq` or `ollama` |
+| GEMINI_API_KEY, GEMINI_MODEL, GEMINI_EMBEDDING_MODEL | Google API credential and generation model. Remote embedding requests require REMOTE_EMBEDDINGS=true and explicit consent for each operation |
+| GROQ_API_KEY, GROQ_MODEL | Groq API credential and generation model |
+| OLLAMA_BASE_URL, OLLAMA_MODEL | Running Ollama service and installed model name |
+| VITE_API_URL | API base including `/api`. Defaults to the same-origin proxy |
 
----
+The credential-free local mode streams retrieved source excerpts. Generated natural-language answers require a working model provider. Chat reports provider failures and retains retrieved excerpts. Symbol explanations label local fallback output. A Gemini embedding request sends indexed text to Google. Keep REMOTE_EMBEDDINGS=false for local embeddings. With LLM_PROVIDER=groq, set GROQ_API_KEY only in backend/.env. The workspace requests confirmation before sending retrieved content to a remote provider. Accepted generated answers are labeled with the provider.
 
-## Mobile Installation Guide (PWA)
+## Architecture and retrieval
 
-CodeChat AI is fully optimized as a Progressive Web App (PWA).
+React, Vite, GSAP, React Flow and the highlighted source viewer share one authenticated FastAPI service. SQLite stores ownership, inventory, sessions, messages and benchmark runs. Chroma persists chunk text, vectors and citation ranges. BM25 builds its sparse index from the same chunks and can restore it from Chroma after restart.
 
-### Android (Chrome / Brave / Edge)
+The [architecture guide](INTERVIEW_GUIDE.md) describes ingest limits, chunking, retrieval, source validation, graph resolution, scoring, routes and storage. The [development record](DEVELOPMENT_PROGRESS.md) contains executed checks and outstanding verification.
 
-1. Open `https://665fc11da060d4e9-152-59-25-130.serveousercontent.com` in your browser.
-2. Tap the "Install Mobile App" button on the screen, or tap the three dots menu in the top right corner.
-3. Select "Install app" or "Add to Home screen".
-4. The CodeChat AI app icon will be added to your home screen.
+## Verification
 
-### iPhone / iPad (Safari)
+In `backend`, run the unit suite with `.\.venv\Scripts\python.exe -m pytest`. To include the live workflow, start both development servers, set `$env:REPOLENS_LIVE_TESTS='1'` and rerun pytest. The workflow creates a disposable QA account and checks public downloads, ZIP ingestion, empty inputs, reindex, chat, citations, graph and benchmark history. Use a local test database.
 
-1. Open the URL in Safari.
-2. Tap the Share button (square icon with an upward arrow) at the bottom.
-3. Scroll down and tap "Add to Home Screen".
-4. Tap "Add" in the top right corner.
+In `frontend`, run `npm.cmd run build`, then `npm.cmd run preview -- --host 127.0.0.1 --port 4173`. With Chrome installed, install Playwright in the backend virtual environment and run `backend\.venv\Scripts\python.exe backend\tests\browser_workflow.py` from the repository root. The browser workflow creates local QA data. The production service worker supports offline shell navigation. Indexing, authentication and chat require the API.
 
----
+## Deployment
 
-## Docker Deployment
+**Local Docker.** Configure `backend/.env` first, start the Docker engine and run `docker compose up --build` from the root. Nginx serves the frontend on localhost:8080 and proxies API streams to FastAPI. Compose mounts `backend/data` for SQLite, repository snapshots, Chroma and the model cache. The container API binds to localhost:8001 by default. Override REPOLENS_API_PORT if needed. Native Windows and Compose use separate default databases, checkouts and Chroma directories. Use a consistent backup of the database and data directories when moving an installation.
 
-To run the entire system with Docker Compose:
+**Vercel frontend.** Select `frontend` as the root, Vite as the framework, `npm run build` as the build command and `dist` as the output. Set `VITE_API_URL` to your own HTTPS backend followed by `/api`, and add the frontend origin to `ALLOWED_ORIGINS`. Rebuild after changing the API address. The checked-in rewrite handles SPA navigation.
 
-```bash
-docker-compose up --build
-```
+**Free backend.** Hosting on an existing computer with persistent disk is the configuration verified here. For a cloud VM, Oracle documents an Always Free Ampere A1 allocation equivalent to 2 OCPUs and 12 GB RAM in the home region. This can accommodate a single CPU embedding worker and persistent storage. Regional capacity varies and idle instances can be reclaimed. Account verification can require a card. Keep the account on the free plan and use only Always Free resources. A cloud installation still needs HTTPS, persistent backups and validation of the container on ARM. No cloud account or deployment was created. [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) · [Oracle account FAQ](https://www.oracle.com/cloud/free/faq/)
 
-- Frontend: `http://localhost`
-- Backend API: `http://localhost:8000`
+## Attribution
 
----
+Derived from [Code_Chat_AI](https://github.com/Saurabh2005695/Code_Chat_AI). The original repository states **“MIT License. Designed and developed by Saurabh.”** The cloned revision contains this statement in its README and no standalone license file.
 
-## Cloud Deployment Guide
+## Workspace screenshots
 
-### Backend (Render / Railway / Cloud Run)
+![Source citation viewer](docs/images/citation-viewer.png)
 
-1. Push your code to GitHub.
-2. Link the repository to Render or Railway.
-3. Set the Root Directory to `backend`.
-4. Build Command: `pip install -r requirements.txt`
-5. Start Command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-6. Set Environment Variables: `GEMINI_API_KEY`, `SECRET_KEY`, `LLM_PROVIDER=gemini`.
-
-### Frontend (Vercel / Netlify / Cloudflare Pages)
-
-1. Link the repository to Vercel.
-2. Set the Root Directory to `frontend`.
-3. Build Command: `npm run build`
-4. Output Directory: `dist`
-5. Set Environment Variable: `VITE_API_URL=https://your-backend-domain.com/api`
-6. Deploy.
-
----
-
-## Testing & Quality Assurance
-
-Run the automated backend test suite:
-
-```bash
-cd backend
-pytest tests/ -v
-```
-
-To run retrieval benchmarks in the application:
-
-1. Log into CodeChat AI and navigate to the "Benchmarks" tab.
-2. Click "Run Retrieval Benchmark".
-3. View real-time metrics including Precision@5, Mean Reciprocal Rank (MRR), Context Recall, and Latency in milliseconds.
-
----
-
-## License & Author
-
-MIT License. Designed and developed by Saurabh.
+![Repository architecture graph](docs/images/architecture.png)

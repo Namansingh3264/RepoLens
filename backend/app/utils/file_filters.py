@@ -62,6 +62,8 @@ def is_ignored_path(path: str) -> bool:
         return True
         
     _, ext = os.path.splitext(filename.lower())
+    if ext in {".pem", ".p12", ".pfx", ".key", ".keystore"} or filename.lower() in {"credentials.json", "id_rsa", "id_ed25519"}:
+        return True
     if ext in IGNORED_EXTENSIONS:
         return True
         
@@ -79,8 +81,8 @@ def detect_language(file_path: str) -> Optional[str]:
 def is_binary_file(file_path: str) -> bool:
     """Checks if file contains null bytes (heuristic for binary files)"""
     try:
-        with open(file_path, "tr", encoding="utf-8") as f:
-            f.read(1024)
-            return False
+        with open(file_path, "rb") as f:
+            data = f.read(4096)
+            return b"\0" in data
     except Exception:
         return True

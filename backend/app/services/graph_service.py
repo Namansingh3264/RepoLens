@@ -1,4 +1,5 @@
 import os
+import posixpath
 from typing import List, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -29,13 +30,22 @@ class GraphService:
 
             # Check imports
             for imp in (f.imports or []):
-                matched_target = None
-                for target_path in file_paths:
-                    normalized_imp = imp.replace(".", "/").replace("\\", "/")
-                    if normalized_imp in target_path or os.path.splitext(target_path)[0].endswith(normalized_imp):
-                        matched_target = target_path
-                        break
-
+                parent = posixpath.dirname(f.file_path)
+                if f.language in ("javascript", "typescript"):
+                    if not imp.startswith("."):
+                        continue
+                    base = posixpath.normpath(posixpath.join(parent, imp))
+                    candidates = [base, *(base + ext for ext in (".js", ".jsx", ".ts", ".tsx")),
+                                  *(base + "/index" + ext for ext in (".js", ".jsx", ".ts", ".tsx"))]
+                else:
+                    dots = len(imp) - len(imp.lstrip("."))
+                    module = imp.lstrip(".").replace(".", "/")
+                    base = posixpath.normpath(posixpath.join(parent, "../" * max(0, dots - 1), module)) if dots else module
+                    candidates = [base + ".py", base + "/__init__.py"]
+                    if not dots and not any(path in file_paths for path in candidates):
+                        matches = [path for path in file_paths if any(path.endswith("/" + name) for name in candidates)]
+                        candidates = matches if len(matches) == 1 else []
+                matched_target = next((path for path in candidates if path in file_paths), None)
                 if matched_target and matched_target != f.file_path:
                     edges.append({
                         "source": f.file_path,
@@ -88,7 +98,7 @@ class GraphService:
         )
 
         full_readme = ""
-        if settings.GEMINI_API_KEY and settings.GEMINI_API_KEY != "your_gemini_api_key_here":
+        if settings.LLM_PROVIDER in {"gemini", "groq", "ollama"}:
             try:
                 async for token in LLMProvider.stream_completion(prompt=prompt, system_prompt="You are a Principal Software Architect writing comprehensive engineering documentation without emojis."):
                     full_readme += token
@@ -99,79 +109,19 @@ class GraphService:
         if not full_readme.strip():
             lang_breakdown = ", ".join([f"{k} ({len(v)} files)" for k, v in categories.items()])
 
-            full_readme = f"""# {repo.name} - Architecture & Technical Reference
+            full_readme = f"""# {repo.name}
 
-## 1. Project Overview
-This repository contains the implementation for **{repo.name}**. It is structured across **{repo.total_files} files** and **{repo.total_chunks} indexed components**, utilizing the following core languages and formats: {lang_breakdown}.
+## Repository inventory
 
----
-
-## 2. High-Level System Architecture
-The application is organized around modular separation of concerns:
-- **Routing & Presentation Layer:** Handles user-facing HTTP routes, view rendering, and interface templates.
-- **Application & Service Logic:** Encapsulates domain operations, validation rules, and business handlers.
-- **Data & Configuration Layer:** Manages data persistence, schema migrations, and environment variable initialization.
-
-```
-+-------------------------------------------------------------+
-|                      Client / Browser                       |
-+-------------------------------------------------------------+
-                              |
-                              v
-+-------------------------------------------------------------+
-|               Routing & Controller Endpoints                |
-+-------------------------------------------------------------+
-                              |
-                              v
-+-------------------------------------------------------------+
-|                  Service & Business Logic                   |
-+-------------------------------------------------------------+
-                              |
-                              v
-+-------------------------------------------------------------+
-|                Database & Persistence Models                |
-+-------------------------------------------------------------+
-```
-
----
-
-## 3. Directory & File Inventory
-
-The most significant files by line volume and functional complexity include:
+{repo.total_files} indexed files and {repo.total_chunks} searchable chunks.
+File formats: {lang_breakdown}.
 
 {file_table}
 
----
+## Exploring the code
 
-## 4. Execution & Installation Workflow
-
-### Prerequisites
-- Runtime environment corresponding to the identified technologies ({lang_breakdown}).
-- Git package manager for version control.
-
-### Setup Instructions
-1. Clone the repository locally:
-   ```bash
-   git clone {repo.source_url or 'https://github.com/your-username/' + repo.name}
-   cd {repo.name}
-   ```
-
-2. Configure environment settings:
-   - Copy sample environment configuration files if present (`.env.example` -> `.env`).
-   - Populate necessary secrets and database connection URIs.
-
-3. Install required dependencies:
-   - For Node/JS projects: `npm install`
-   - For Python projects: `pip install -r requirements.txt`
-
-4. Run the development server:
-   - Execute the standard startup script defined in the root configuration.
-
----
-
-## 5. Module Dependency Analysis
-
-To inspect interactive module relationships and see which files import which modules, navigate to the **Architecture Graph** view in the application interface.
+Open a file in the source viewer to inspect its implementation. The Architecture
+tab shows import relationships that could be resolved inside this repository.
 """
 
         return {

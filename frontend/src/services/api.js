@@ -32,6 +32,11 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (error.response?.status === 428 && !error.config.headers['X-RepoLens-External']
+        && window.confirm(error.response.data.detail)) {
+      error.config.headers['X-RepoLens-External'] = 'allow';
+      return api.request(error.config);
+    }
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('codechat_token');
       localStorage.removeItem('codechat_user');

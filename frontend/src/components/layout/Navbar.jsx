@@ -38,30 +38,15 @@ const Navbar = () => {
 
   return (
     <>
-      <header className="h-16 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-[#070B14]/85 backdrop-blur-xl px-4 sm:px-8 flex items-center justify-between sticky top-0 z-50 transition-colors duration-200">
+      <header className="h-16 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/75 dark:bg-[#101014]/85 backdrop-blur-xl px-4 sm:px-8 flex items-center justify-between sticky top-0 z-50 transition-colors duration-200">
         {/* Brand & Active Repo Selector */}
         <div className="flex items-center space-x-3 sm:space-x-5">
           <Link to="/dashboard" className="flex items-center space-x-2.5 group">
-            {/* ConSentinel Striped Globe Mark */}
-            <svg className="w-8 h-8 group-hover:scale-105 transition-transform" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-              <defs>
-                <clipPath id="gclip-nav"><circle cx="20" cy="20" r="18.2"/></clipPath>
-              </defs>
-              <circle cx="20" cy="20" r="18.4" stroke="#0d1b30" className="dark:stroke-[#96A6C4]" strokeWidth="1.1"/>
-              <g clipPath="url(#gclip-nav)" stroke="#0d1b30" className="dark:stroke-[#F0F4FA]" fill="none" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M13.2 4.6c3-.9 6.2-1 9.2-.1" strokeWidth="1.7"/>
-                <path d="M5.6 9.2c3.8-1.9 8-2.4 11.7-1.2 2.5.8 4.3 2.1 6.6 2.3 2 .2 4.2-.4 6.4-1.5" strokeWidth="2.3"/>
-                <path d="M2.6 13.9c4.4-2.4 9.4-3 13.6-1.5 2.4.9 4.1 2.3 6.4 2.4 2.3.1 4.7-1 7.1-2.4 1.6-.9 3.4-1.4 5.3-1.4" strokeWidth="2.7"/>
-                <path d="M1.6 18.7c4.8-2.7 10.1-3.2 14.4-1.6 1.8.7 3.2 1.6 4.7 2.1-1.7 1.3-3.4 2.2-5.1 2.6 2.9.5 5.9-.1 8.8-1.5 1.5-.7 2.9-1.6 4.4-2.3 1.9-.9 3.9-1.3 5.9-1.1" strokeWidth="2.9"/>
-                <path d="M1.9 24.1c4.5-2.4 9.6-3 13.9-1.6 2.3.7 4 1.9 6.2 2 2.4.1 5-.9 7.5-2.3 1.6-.9 3.3-1.4 5-1.4" strokeWidth="2.8"/>
-                <path d="M3.7 28.8c4.1-2 8.7-2.5 12.6-1.3 2.2.7 3.8 1.8 5.9 1.8 2.3.1 4.8-.8 7.1-2.1 1.2-.7 2.5-1.1 3.8-1.2" strokeWidth="2.4"/>
-                <path d="M7.6 32.9c3.5-1.5 7.4-1.9 10.6-.9 1.9.6 3.3 1.4 5 1.5 1.6.1 3.3-.3 5-1.1" strokeWidth="1.9"/>
-                <path d="M13.6 35.8c2.8-.9 5.8-1 8.6-.2" strokeWidth="1.5"/>
-              </g>
-            </svg>
+            {/* RepoLens Striped Globe Mark */}
+            <img src="/favicon.svg" className="w-8 h-8" alt="RepoLens"/>
             <span className="font-extrabold text-base tracking-tight text-[var(--ink)] dark:text-white hidden sm:flex items-center space-x-1.5">
-              <span>CodeChat</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--accent)]/15 text-[var(--accent)] font-mono font-bold border border-[var(--accent)]/30">SENTINEL</span>
+              <span>RepoLens</span>
+
             </span>
           </Link>
 
@@ -110,7 +95,7 @@ const Navbar = () => {
                             className={`w-full text-left px-3 py-2 rounded-xl text-xs sm:text-sm flex items-center justify-between transition-all ${
                               isSelected
                                 ? 'bg-[var(--cta)] text-white font-semibold shadow-md'
-                                : 'text-[var(--ink)] dark:text-slate-200 hover:bg-white/60 dark:hover:bg-[#1A2B45]/60'
+                                : 'text-[var(--ink)] dark:text-slate-200 hover:bg-white/60 dark:hover:bg-[#6543b9]/60'
                             }`}
                           >
                             <div className="flex items-center space-x-2 truncate pr-2">
@@ -191,7 +176,7 @@ const Navbar = () => {
 
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="hidden sm:flex items-center space-x-1.5 px-4 py-1.5 rounded-full bg-[var(--cta)] dark:bg-[#1A2B45] hover:bg-[#162744] text-white text-xs font-semibold shadow-md transition-all active:scale-95"
+            className="hidden sm:flex items-center space-x-1.5 px-4 py-1.5 rounded-full bg-[var(--cta)] dark:bg-[#6543b9] hover:bg-[#55349e] text-white text-xs font-semibold shadow-md transition-all active:scale-95"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Repo</span>
@@ -223,6 +208,7 @@ const Navbar = () => {
       <UserProfileModal isOpen={isProfileModalOpen} onClose={() => setIsProfileModalOpen(false)} />
       <CommandPalette 
         isOpen={isCommandPaletteOpen}
+        onToggle={() => setIsCommandPaletteOpen(open => !open)}
         onClose={() => setIsCommandPaletteOpen(false)}
         onOpenAddRepo={() => setIsAddModalOpen(true)}
       />

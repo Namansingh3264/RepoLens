@@ -16,7 +16,7 @@ class EvalService:
         rag_service = RAGService()
         
         total_queries = len(test_cases)
-        hits = 0
+        precision_sum = 0.0
         reciprocal_ranks = []
         latencies = []
         detailed_results = []
@@ -29,22 +29,11 @@ class EvalService:
 
             retrieved_files = [c["file_path"] for c in retrieved_chunks]
             
-            # Check if any expected file was retrieved in top 5
-            is_hit = False
-            first_rank = None
-            for idx, r_file in enumerate(retrieved_files):
-                for exp_file in tc.expected_files:
-                    if exp_file.lower() in r_file.lower() or r_file.lower() in exp_file.lower():
-                        is_hit = True
-                        if first_rank is None:
-                            first_rank = idx + 1
-                        break
-
-            if is_hit:
-                hits += 1
-                reciprocal_ranks.append(1.0 / first_rank if first_rank else 0.0)
-            else:
-                reciprocal_ranks.append(0.0)
+            expected = {name.strip().replace("\\", "/") for name in tc.expected_files}
+            ranks = [i for i, name in enumerate(retrieved_files, 1) if name in expected]
+            is_hit = bool(ranks)
+            precision_sum += len(ranks) / 5
+            reciprocal_ranks.append(1 / ranks[0] if ranks else 0.0)
 
             detailed_results.append({
                 "query": tc.query,
@@ -54,7 +43,7 @@ class EvalService:
                 "latency_ms": round(latency_ms, 2)
             })
 
-        precision_at_5 = (hits / total_queries) if total_queries > 0 else 0.0
+        precision_at_5 = (precision_sum / total_queries) if total_queries > 0 else 0.0
         mrr_score = (sum(reciprocal_ranks) / total_queries) if total_queries > 0 else 0.0
         avg_latency_ms = (sum(latencies) / total_queries) if total_queries > 0 else 0.0
 

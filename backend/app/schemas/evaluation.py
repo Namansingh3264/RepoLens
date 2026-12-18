@@ -1,13 +1,13 @@
 from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 class TestCase(BaseModel):
     query: str
     expected_files: List[str]
 
 class EvaluationRunRequest(BaseModel):
-    test_cases: List[TestCase]
+    test_cases: List[TestCase] = Field(max_length=40)
 
 class EvaluationResultItem(BaseModel):
     query: str

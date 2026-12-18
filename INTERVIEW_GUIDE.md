@@ -1,98 +1,63 @@
-# CodeChat AI — Technical Architecture & System Design Guide
+﻿# RepoLens system architecture
 
-This guide details the technical architecture, design decisions, and deep-dive engineering solutions behind CodeChat AI (ConSentinel).
+## Request flow
 
----
+```mermaid
+flowchart LR
+    UI[React workspace] --> API[FastAPI + bearer JWT]
+    API --> DB[(SQLite)]
+    API --> Worker[In-process indexing task]
+    Worker --> Source[Source snapshot]
+    Source --> Parser[Tree-Sitter / line windows]
+    Parser --> Dense[MiniLM or Gemini embeddings]
+    Dense --> Vector[(Persistent Chroma)]
+    Parser --> Sparse[BM25]
+    Vector --> Fusion[Reciprocal rank fusion]
+    Sparse --> Fusion
+    Fusion --> Answer[Evidence excerpts or LLM]
+    Answer --> Stream[SSE and saved messages]
+    Stream --> UI
+```
 
-## ⚡ 60-Second Elevator Pitch
+## Ingestion and indexing
 
-> *"CodeChat AI is a full-stack, developer-first RAG assistant that lets software engineers connect any GitHub repository or ZIP file and ask natural-language questions about the codebase.*
-> 
-> *Standard RAG models blindly split code every few hundred characters, cutting functions and if-statements in half. To solve this, I designed an **AST-aware pipeline using Tree-Sitter** to chunk code into complete, syntactically valid functions and classes with line number metadata.*
-> 
-> *For retrieval, I implemented **Hybrid Search combining Dense Vector Embeddings with Sparse BM25 via Reciprocal Rank Fusion (RRF)**. Answers are streamed in real time with exact, clickable citations that open the built-in syntax-highlighted code viewer.*
-> 
-> *The backend is built with **FastAPI, ChromaDB, and Python**, with a **React 18 + Tailwind CSS** frontend featuring interactive dependency graph visualization and a retrieval evaluation benchmarking dashboard."*
+An authenticated upload or public host URL produces a repository record and an independent storage directory. Remote ingestion downloads a bounded source snapshot. A missing branch can fall back to the default branch. Each compressed input is limited to 50 MiB, with at most 5,000 archive members and 150 MiB expanded. Paths, drive roots and symlinks are checked before extraction. The source scanner skips ignored paths, binaries and files larger than 500 KiB. One run indexes at most 500 files and 1,500 chunks. These limits can truncate large repositories. The server does not execute uploaded source.
 
----
+Tree-Sitter queries identify functions and classes in Python, JavaScript, TypeScript, C++, Java and Go. Uncovered source is retained as module-level text. Other formats use 50-line windows with a 10-line overlap. Offsets into UTF-8 source bytes are decoded into text. Citations use one-based inclusive line ranges.
 
-## 🎯 Top 10 Technical Interview Questions & Answers
+Metadata and imports are stored in SQLite. Chroma collections are scoped by repository ID. New collections record their embedding backend so searches use consistent dimensions. Dense search uses cosine similarity. BM25 tokenizes camel case and snake case. Both searches return ranked chunk IDs. Reciprocal rank fusion adds 1/(60 + rank) per matching ranked list, using one-based ranks. The chat path includes up to five fused chunks.
 
-### 1. Why did you choose Tree-Sitter AST chunking over naive character or recursive character splitting?
-**Answer:**
-> *"Naive text splitters split code based on character counts or newlines, which frequently fractures function signatures, splits loops, or separates docstrings from their implementations. Tree-Sitter generates a concrete Abstract Syntax Tree (AST), allowing us to extract complete function declarations, classes, and interfaces as atomic semantic units.*
-> 
-> *This ensures that every retrieved chunk provided to the LLM represents a complete, compilable logic block with exact start and end line numbers for precise citation."*
+## Answers and source inspection
 
----
+The default local mode streams direct evidence excerpts. Gemini, Groq and Ollama use their respective streaming protocols. In generated chat mode the server buffers paragraphs and checks citation paths and ranges against retrieval evidence before sending them to the browser. Range checks cannot establish the semantic truth of a claim. Weak dense matches are filtered, and missing evidence produces an abstention. Citation cards open the indexed source with highlighted lines. Symbol explanations read their selected range from the server copy.
 
-### 2. How does your Hybrid Retrieval work, and why not use pure vector search?
-**Answer:**
-> *"Dense vector embeddings (`all-MiniLM-L6-v2`) excel at capturing conceptual meaning (e.g. mapping 'identity check' to `def authenticate()`). However, code search often involves exact identifiers, such as error codes (`ERR_401`), specific variable names (`user_session_id`), or library imports.*
-> 
-> *BM25 excels at exact token matching. By combining both with **Reciprocal Rank Fusion (RRF)**, where each document gets a score of $\sum \frac{1}{60 + \text{rank}}$, we achieve superior recall and precision without needing to manually tune arbitrary score weights."*
+## Graphs and evaluation
 
----
+Python import strings resolve to repository-relative module files or package initializers. Relative JavaScript and TypeScript imports resolve against the importing file and supported index files. Static import patterns cannot reconstruct every runtime dependency. The graph supports pan, zoom, search and node inspection. README generation uses file metadata and a source inventory fallback.
 
-### 3. How do you prevent AI hallucinations in your application?
-**Answer:**
-> *"We prevent hallucinations through a multi-layered approach:*
-> 1. *Strict System Prompting: The LLM is explicitly constrained to answer ONLY using provided code snippets.*
-> 2. *Fallback Trigger: If the retrieved chunks have low relevance or lack the answer, the LLM is instructed to output: 'The provided codebase does not contain enough information to answer this question.'*
-> 3. *Forced Citations: The model is required to cite every factual claim with `[filepath:L<start>-L<end>]`.*
-> 4. *Grounding: In the UI, every citation badge is verified against the actual repository file system before the user can click it."*
+Each benchmark query supplies full repository-relative expected paths. Precision@5 counts matching chunks across five slots, MRR uses the rank of the first match, and latency measures retrieval only. Results preserve retrieved filenames, individual hits, timing and expected paths. Runs saved by the upstream version retain that version's hit-rate calculation in the historical precision field.
 
----
+## Data model
 
-### 4. How did you handle security regarding ZIP file uploads and Git cloning?
-**Answer:**
-> *"For ZIP uploads, I guarded against **Zip-Slip (path traversal vulnerabilities)** by validating that the canonicalized destination path of every archive member starts within the intended repository storage directory.*
-> 
-> *I also enforce a 50MB file size ceiling to prevent Zip-Bomb Denial of Service attacks. For GitHub cloning, URLs are sanitized to prevent shell injection, and clones use `--depth=1` to minimize network overhead and disk usage."*
+| Entity | Persistent data |
+| --- | --- |
+| User | Email, display name and bcrypt password hash |
+| Repository | Owner, source, storage path, branch, status, index time and counts |
+| RepoFile | Path, language, length, hash and extracted imports |
+| ChatSession / ChatMessage | User and repository association, title, message order, text and citations |
+| EvaluationRun / EvaluationResult | Repository, aggregate metrics, query-level rankings and latency |
 
----
+## HTTP surface
 
-### 5. Why did you choose Server-Sent Events (SSE) over WebSockets for streaming responses?
-**Answer:**
-> *"For AI text generation, communication is predominantly unidirectional—the client sends a prompt, and the server streams tokens back. SSE runs over standard HTTP/1.1 or HTTP/2, requires no special handshake, reconnects automatically, works seamlessly through corporative firewalls and Nginx proxies, and has built-in event-type multiplexing (`citations`, `token`, `done`). WebSockets introduce unnecessary bidirectional protocol overhead for this use case."*
+All application routes below use the `/api` prefix. Signup and login are public. Protected handlers check the current user or the ownership of the associated repository/session.
 
----
+| Group | Methods and paths |
+| --- | --- |
+| Auth | POST /auth/signup, POST /auth/login (form), GET /auth/me |
+| Repository lifecycle | GET /repos, POST /repos/index-github, POST /repos/upload-zip, GET /repos/{id}/status, POST /repos/{id}/reindex, DELETE /repos/{id} |
+| Source | GET /repos/{id}/tree, GET /repos/{id}/file?path=..., POST /repos/{id}/explain-symbol |
+| Chat | GET and POST /chat/{repo}/sessions, GET /chat/sessions/{id}/messages, POST /chat/sessions/{id}/stream, DELETE /chat/sessions/{id} |
+| Architecture | GET /repos/{id}/graph, POST /repos/{id}/generate-readme |
+| Evaluation | POST /repos/{id}/eval/run, GET /repos/{id}/eval/history |
 
-### 6. What metrics did you use to evaluate your RAG system's retrieval performance?
-**Answer:**
-> *"I built a dedicated Evaluation Dashboard calculating two standard Information Retrieval metrics:*
-> - **Precision@5:** The fraction of queries where at least one of the expected ground-truth files was retrieved in the top 5 chunks.
-> - **Mean Reciprocal Rank (MRR):** Measures where the first relevant file appeared in the ranking ($\frac{1}{\text{rank}}$).
-> - **Average Latency:** Benchmarks search speed across vector distance computation and BM25 scoring in milliseconds."*
-
----
-
-### 7. How does the Dependency Graph feature work?
-**Answer:**
-> *"During AST parsing, the system extracts all module imports and relative require statements (e.g. `import ... from './auth'`). When a repository is loaded in the architecture view, the backend matches these imported identifiers against indexed file paths to construct a directed graph $(V, E)$ where $V$ is files and $E$ is import edges. The frontend renders this interactively using ReactFlow."*
-
----
-
-### 8. What is the database design and how does it support multi-tenancy?
-**Answer:**
-> *"The relational schema uses SQLAlchemy with UUID primary keys. All entities (`Repository`, `ChatSession`, `ChatMessage`, `EvaluationRun`) are linked via foreign keys to the authenticated `User` record with cascading deletes. In ChromaDB, each repository is partitioned into an isolated collection named `repo_{repo_id}`, ensuring strict data isolation across users."*
-
----
-
-### 9. Why did you use `sentence-transformers` locally instead of OpenAI or cloud embeddings?
-**Answer:**
-> *"Using local `sentence-transformers/all-MiniLM-L6-v2` has three major benefits:*
-> 1. *Zero ongoing cost — runs completely free on CPU without API rate limits.*
-> 2. *Privacy & security — source code embeddings are computed locally without transmitting proprietary code to third parties.*
-> 3. *Low latency — eliminates external HTTP roundtrips during indexing."*
-
----
-
-### 10. If you had another 2 weeks, what architectural enhancements would you add?
-**Answer:**
-> *"I would add:*
-> 1. *Incremental re-indexing via Git commit diffs ($O(\Delta)$ instead of full re-index).*
-> 2. *Cross-encoder reranking (e.g. `bge-reranker-large`) on the top 15 RRF candidates.*
-> 3. *Multi-turn query expansion / HyDE (Hypothetical Document Embeddings) to convert user questions into hypothetical code snippets before embedding."*
-
----
+The root and /health endpoints describe the service and configuration. Run one API process with local storage. Progress and the sparse index cache are in process. Interrupted indexes are marked failed on startup and can be retried. Durable distributed jobs, shared multi-worker coordination and per-account disk quotas are outside the implementation.

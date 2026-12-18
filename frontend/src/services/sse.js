@@ -4,6 +4,7 @@
 export async function streamChatResponse({
   sessionId,
   query,
+  signal,
   onCitation,
   onToken,
   onComplete,
@@ -13,15 +14,23 @@ export async function streamChatResponse({
   const token = localStorage.getItem('codechat_token');
 
   try {
-    const response = await fetch(`${API_BASE_URL}/chat/sessions/${sessionId}/stream`, {
+    const send = (consent = false) => fetch(`${API_BASE_URL}/chat/sessions/${sessionId}/stream`, {
       method: 'POST',
+      signal,
       headers: {
+        ...(consent ? { 'X-RepoLens-External': 'allow' } : {}),
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify({ query })
     });
 
+    let response = await send();
+    if (response.status === 428) {
+      const { detail } = await response.json();
+      if (!window.confirm(detail)) throw new Error('External processing declined.');
+      response = await send(true);
+    }
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`Server returned ${response.status}: ${errorText}`);
@@ -50,8 +59,9 @@ export async function streamChatResponse({
               onCitation(data.citations);
             } else if (data.type === 'token' && onToken) {
               onToken(data.content);
-            } else if (data.type === 'done' && onComplete) {
-              onComplete();
+            } else if (data.type === 'done') {
+              onComplete?.();
+              return;
             }
           } catch (err) {
             console.error('Error parsing SSE event:', err, dataStr);
@@ -60,8 +70,8 @@ export async function streamChatResponse({
       }
     }
 
-    if (onComplete) onComplete();
+    throw new Error("The response stream ended unexpectedly. Please retry.");
   } catch (err) {
-    if (onError) onError(err);
+    if (err.name !== 'AbortError' && onError) onError(err);
   }
 }
