@@ -75,6 +75,10 @@ In `frontend`, run `npm.cmd run build`, then `npm.cmd run preview -- --host 127.
 
 ## Deployment
 
+The [RepoLens frontend](https://repolens-black.vercel.app) is deployed on Vercel Hobby. The public API returns HTTP 503 until a persistent backend is connected. Use the local Docker address below for registration, indexing and chat. The [RepoLens source repository](https://github.com/Namansingh3264/RepoLens) retains the upstream history.
+
+The local regression run on December 18 passed all 21 tests, including the Docker API workflow. Mobile Chrome loaded the public landing and login routes without horizontal overflow or console errors. The public PWA manifest returned HTTP 200. Groq is selected locally and live model verification awaits a credential.
+
 **Local Docker.** Configure `backend/.env` first, start the Docker engine and run `docker compose up --build` from the root. Nginx serves the frontend on localhost:8080 and proxies API streams to FastAPI. Compose mounts `backend/data` for SQLite, repository snapshots, Chroma and the model cache. The container API binds to localhost:8001 by default. Override REPOLENS_API_PORT if needed. Native Windows and Compose use separate default databases, checkouts and Chroma directories. Use a consistent backup of the database and data directories when moving an installation.
 
 **Vercel frontend.** Select `frontend` as the root, Vite as the framework, `npm run build` as the build command and `dist` as the output. Set `VITE_API_URL` to your own HTTPS backend followed by `/api`, and add the frontend origin to `ALLOWED_ORIGINS`. Rebuild after changing the API address. The checked-in rewrite handles SPA navigation.

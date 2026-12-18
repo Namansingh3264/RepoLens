@@ -53,3 +53,11 @@ The native and container installations use separate databases and repository ind
 Configured Groq in the ignored backend/.env. Live verification requires a valid free-tier credential.
 
 Verified exclusive container, mount and image references. Removed repolens-qa-ollama, repolens-qa-models and ollama/ollama:latest. Both RepoLens containers were retained. Previous bundle verification reduced the chat route to 103.86 kB minified (27.75 kB gzip). The Vercel Hobby project repolens exists, with frontend as its root.
+
+Published release 492ea5f to Namansingh3264/RepoLens main. GitHub returned the same commit SHA. Gitleaks scanned all four upstream commits and the staged release with zero findings.
+
+The final Windows pytest run against the local Docker API passed 21 tests in 44.62 seconds with two Tree-Sitter deprecation warnings. The live-workflow fixture explicitly opts into external generation for its synthetic and public inputs. The ignored environment file has no Groq key. Generated Groq text, live provider streaming and semantic citation accuracy remain unverified.
+
+Vercel Hobby production deployment dpl_J6eWXzKF2WoMVbKhWCxiBDR3u8WE is Ready at https://repolens-black.vercel.app. At 390 by 844 pixels Chrome rendered / and /login with HTTP 200, no horizontal overflow, no page errors and no console errors. The manifest returned JSON with HTTP 200. /api/health returned the configured JSON with HTTP 503. Public end-to-end API workflows await a backend.
+
+The observed local backend peak was approximately 888 MiB. Render Free has ephemeral disk and a 512 MiB instance limit. Smaller ONNX model weights alone cannot preserve SQLite, Chroma and repository snapshots across restarts. The existing local Docker deployment retains those files. No compatible persistent cloud host was provisioned and no billing or paid services were activated.

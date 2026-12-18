@@ -33,6 +33,8 @@ def test_repository_workflows():
         client.post("/auth/signup", json={"email": email, "password": password, "full_name": "Local QA"}).raise_for_status()
         token = client.post("/auth/login", data={"username": email, "password": password}).raise_for_status().json()["access_token"]
         client.headers["Authorization"] = f"Bearer {token}"
+        # This live test uploads only its generated fixture and named public repositories.
+        client.headers["X-RepoLens-External"] = "allow"
         assert client.get("/auth/me").raise_for_status().json()["email"] == email
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as bundle:
