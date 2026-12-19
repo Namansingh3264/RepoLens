@@ -99,3 +99,17 @@ Two isolated 512 MiB workers tested the deployment path against PostgreSQL 16 ov
 On December 19 Render returned HTTP 200 with valid=true and no validation errors for render.yaml. The Groq credential is present locally. No Supabase pooler URI or management token was available in the deployment environment. Render deployment, Vercel cutover and public restart verification remain pending. The existing frontend URL is https://repolens-black.vercel.app. No payment method or billing was enabled.
 
 The configured session-pooler endpoint was subsequently reached using full hostname verification and the public Supabase CA. PostgreSQL rejected the login because the URI still contained the example password. Added the official CA to the database TLS context. No database records were created by this check.
+
+### Public pilot deployed and verified, December 19, 2026
+
+Authenticated to the dedicated Supabase session pooler using full TLS verification. Created Render Free service srv-dcj1s8jtqb8s73b1aib0, deploying backend revision 5da6e0f with manual deploys. Health returned HTTP 200, production, Groq and quantized ONNX MiniLM. Supabase held the ready ZIP repository, one private source part and two private index parts. Runtime credentials were supplied only to the backend.
+
+Frontend: https://repolens-black.vercel.app
+Backend health: https://repolens-api-dadh.onrender.com/health
+Vercel health proxy: https://repolens-black.vercel.app/api/health
+
+Vercel deployment dpl_G95G6ZNKaVPRuvhvfLku3VnuRtfU was promoted to the existing production domain. VITE_API_URL points to the public Render API. The browser connects directly for normal requests and Vercel also forwards same-origin API routes.
+
+The prepare phase of cloud_restart_smoke.py passed against Render with origin=model after signup, login, ZIP ingestion and ONNX indexing. Render accepted the restart and replaced instance mrnbt with 6jj6k. The verify phase passed against the Vercel API with origin=model: login, prior chat history, exact source, a new SSE answer and the fees.py line 1-2 citation. The restored fixture was deleted. A separate public GitHub ingestion through Vercel reached ready with nine files and was deleted. Landing, login and proxied health returned HTTP 200. A mobile Chrome login reached /chat and the dashboard displayed the saved repository; direct cross-origin login returned 200 and no console or page errors were captured. An earlier browser check incorrectly expected login to navigate directly to /dashboard; the corrected check used the application's /chat route.
+
+Deployment expenditure was zero. No billing or payment method was enabled. A disposable smoke-test account remains. The earlier 21-test regression was not repeated.
