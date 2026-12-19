@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import declarative_base
 from app.config import settings
 import ssl
+from pathlib import Path
 from sqlalchemy.engine import make_url
 
 # Configure engine arguments based on DB driver
@@ -15,7 +16,9 @@ options = {}
 if settings.CLOUD_PILOT:
     url = make_url(settings.SUPABASE_DB_URL).set(drivername="postgresql+asyncpg")
     url = url.difference_update_query(["sslmode", "ssl"])
-    connect_args = {"ssl": ssl.create_default_context()}
+    tls = ssl.create_default_context()
+    tls.load_verify_locations(cafile=str(Path(__file__).resolve().parents[1] / "supabase-ca.crt"))
+    connect_args = {"ssl": tls}
     options = {"pool_size": 3, "max_overflow": 1, "pool_pre_ping": True,
                "execution_options": {"schema_translate_map": {None: "repolens_private"}}}
 
