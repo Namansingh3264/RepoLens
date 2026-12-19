@@ -21,7 +21,8 @@ def download_weights(directory):
 class OnnxMiniLM:
     def __init__(self, directory):
         self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
-        self.tokenizer.enable_padding()
+        self.tokenizer.no_padding()
+        self.pad_id = self.tokenizer.token_to_id("[PAD]")
         self.tokenizer.enable_truncation(max_length=256)
         options = ort.SessionOptions()
         options.intra_op_num_threads = options.inter_op_num_threads = 1
@@ -29,13 +30,23 @@ class OnnxMiniLM:
                                           providers=["CPUExecutionProvider"])
 
     def encode(self, texts, **kwargs):
-        vectors = []
-        for i in range(0, len(texts), 4):
-            batch = self.tokenizer.encode_batch(texts[i:i + 4])
-            ids = np.asarray([seq.ids for seq in batch], dtype=np.int64)
-            mask = np.asarray([seq.attention_mask for seq in batch], dtype=np.int64)
+        encoded = self.tokenizer.encode_batch(texts)
+        order = sorted(range(len(encoded)), key=lambda i: len(encoded[i].ids), reverse=True)
+        vectors = np.empty((len(texts), 384), dtype=np.float32)
+        cursor = 0
+        while cursor < len(order):
+            width = len(encoded[order[cursor]].ids)
+            # Bound activation memory to the old 4 x 256-token budget.
+            batch = order[cursor:cursor + min(12, 1024 // width)]
+            cursor += len(batch)
+            ids = np.full((len(batch), width), self.pad_id, dtype=np.int64)
+            mask = np.zeros_like(ids)
+            for row, pos in enumerate(batch):
+                tokens = encoded[pos].ids
+                ids[row, :len(tokens)] = tokens
+                mask[row, :len(tokens)] = 1
             tokens = self.model.run(None, {"input_ids": ids, "attention_mask": mask,
                                            "token_type_ids": np.zeros_like(ids)})[0]
-            pooled = (tokens * mask[:, :, None]).sum(axis=1) / mask.sum(axis=1)[:, None]
-            vectors.extend(pooled / np.linalg.norm(pooled, axis=1, keepdims=True))
-        return np.asarray(vectors, dtype=np.float32)
+            pooled = np.einsum("bth,bt->bh", tokens, mask.astype(np.float32))
+            vectors[batch] = pooled / np.linalg.norm(pooled, axis=1, keepdims=True)
+        return vectors

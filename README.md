@@ -89,6 +89,10 @@ Render Free can sleep while idle and has ephemeral local disk. Supabase Free can
 
 **Production verification, December 19, 2026.** Registration, login, ZIP ingestion, Groq streaming and the citation to `fees.py` lines 1-2 passed on Render. After Render replaced the worker, the same account recovered its chat history and exact source bytes and received a new model-generated answer through Vercel. Public GitHub ingestion indexed nine files from `pypa/sampleproject`. Mobile Chrome reached chat and displayed the saved repository on the dashboard with zero console or page errors. Both test repositories were deleted.
 
+## Maintainer
+
+RepoLens is developed and maintained by [Naman Singh](https://github.com/Namansingh3264). Report issues in the [RepoLens issue tracker](https://github.com/Namansingh3264/RepoLens/issues).
+
 ## Attribution
 
 Derived from [Code_Chat_AI](https://github.com/Saurabh2005695/Code_Chat_AI). The original repository states **“MIT License. Designed and developed by Saurabh.”** The cloned revision contains this statement in its README and no standalone license file.

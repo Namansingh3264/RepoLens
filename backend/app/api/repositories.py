@@ -5,6 +5,7 @@ import os
 import shutil
 import hashlib
 import tempfile
+from time import monotonic
 from datetime import datetime
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, BackgroundTasks
@@ -30,17 +31,24 @@ from app.services.vector_service import VectorService
 from app.services.bm25_service import BM25Service
 from app.services import cloud_snapshots
 from app.services.llm_provider import LLMProvider, ProviderUnavailable
-from app.utils.file_filters import is_ignored_path, detect_language, is_binary_file
+from app.utils.file_filters import is_ignored_path, detect_language, is_binary_file, is_generated_asset
 
 router = APIRouter(prefix="/repos", tags=["Repositories"])
 
 # In-memory progress tracker for real-time status polling
 indexing_progress = {}
 indexing_slot = asyncio.Semaphore(1)
+admission_lock = asyncio.Lock()
+active_inputs = {}
+job_metrics = {}
 
-async def process_repository_indexing(repo_id: str):
-    async with indexing_slot:
-        await index_repository(repo_id)
+async def process_repository_indexing(repo_id: str, input_key=None):
+    try:
+        async with indexing_slot:
+            await index_repository(repo_id)
+    finally:
+        if input_key is not None:
+            active_inputs.pop(input_key, None)
 
 
 async def index_repository(repo_id: str):
@@ -49,6 +57,10 @@ async def index_repository(repo_id: str):
         repo = result.scalars().first()
         if not repo:
             return
+        if repo.status != "pending":
+            return
+        started = monotonic()
+        metrics = job_metrics[repo_id] = {"started": started, "heartbeat": started, "processed": 0, "total": 0}
 
         try:
             indexing_progress[repo_id] = {"status": "indexing", "progress": 10, "step": "Setting up directory..."}
@@ -109,7 +121,7 @@ async def index_repository(repo_id: str):
                         imports = ParserService.extract_imports(content, lang)
 
                         # Chunk file
-                        if len(all_chunks) < max_total_chunks:
+                        if len(all_chunks) < max_total_chunks and not is_generated_asset(rel_path):
                             chunks = ParserService.chunk_file(full_path, content, rel_path)
                             all_chunks.extend(chunks[:max_total_chunks - len(all_chunks)])
 
@@ -140,13 +152,27 @@ async def index_repository(repo_id: str):
                 db.add(f_rec)
 
             # Step 4: Generate dense embeddings & BM25 index
-            indexing_progress[repo_id] = {"status": "indexing", "progress": 85, "step": f"Generating vector embeddings for {len(all_chunks)} chunks..."}
+            total = len(all_chunks)
+            metrics.update(total=total, heartbeat=monotonic())
+            def report(processed, timings):
+                metrics.update(processed=processed, timings=timings, heartbeat=monotonic())
+                indexing_progress[repo_id] = {"progress": 70 + int(24 * processed / max(1, total)), "step": "Embedding and indexing source"}
+            report(0, {})
             
             vector_service = VectorService()
-            await asyncio.to_thread(vector_service.index_chunks, repo.id, all_chunks)
-            BM25Service.index_chunks(repo.id, all_chunks)
+            if all_chunks:
+                await asyncio.to_thread(vector_service.index_chunks, repo.id, all_chunks, report)
+                BM25Service.index_chunks(repo.id, all_chunks)
+            else:
+                vector_service.delete_collection(repo.id)
+                BM25Service.delete_index(repo.id)
+                if settings.CLOUD_PILOT:
+                    await cloud_snapshots.clear_parts(db, repo.id, "index")
             if settings.CLOUD_PILOT and all_chunks:
-                await cloud_snapshots.save_index(db, repo.id, vector_service)
+                indexing_progress[repo_id] = {"progress": 95, "step": "Saving vector snapshot"}
+                snapshot_start = monotonic()
+                await cloud_snapshots.save_index(db, repo.id, vector_service, lambda: metrics.update(heartbeat=monotonic()))
+                metrics["timings"]["index_snapshot_seconds"] = monotonic() - snapshot_start
 
             # Update repository state
             repo.status = "ready"
@@ -167,6 +193,8 @@ async def index_repository(repo_id: str):
             repo.error_message = "Indexing failed. Check storage capacity and retry." if settings.CLOUD_PILOT else str(e)
             await db.commit()
             indexing_progress[repo_id] = {"status": "failed", "progress": 0, "step": repo.error_message}
+        finally:
+            metrics["finished"] = monotonic()
 
 
 @router.get("", response_model=List[RepositoryResponse])
@@ -196,20 +224,25 @@ async def index_github_repo(
 
     storage_path = os.path.join(settings.STORAGE_DIR, uuid.uuid4().hex)
 
-    repo = Repository(
-        user_id=current_user.id,
-        name=repo_name,
-        source_type="github",
-        source_url=clean_url,
-        storage_path=storage_path,
-        default_branch=branch,
-        status="pending"
-    )
-    db.add(repo)
-    await db.commit()
-    await db.refresh(repo)
+    key = (current_user.id, "github", clean_url, branch)
+    async with admission_lock:
+        if key in active_inputs:
+            return await db.get(Repository, active_inputs[key])
+        repo = Repository(
+            user_id=current_user.id,
+            name=repo_name,
+            source_type="github",
+            source_url=clean_url,
+            storage_path=storage_path,
+            default_branch=branch,
+            status="pending"
+        )
+        db.add(repo)
+        await db.commit()
+        await db.refresh(repo)
 
-    background_tasks.add_task(process_repository_indexing, repo.id)
+        active_inputs[key] = repo.id
+        background_tasks.add_task(process_repository_indexing, repo.id, key)
     return repo
 
 
@@ -227,6 +260,7 @@ async def upload_zip_repo(
     temp_zip_path = os.path.join(settings.STORAGE_DIR, f"{uuid.uuid4().hex}.zip")
     storage_path = os.path.join(settings.STORAGE_DIR, uuid.uuid4().hex)
 
+    digest = hashlib.sha256()
     try:
         with open(temp_zip_path, "wb") as buffer:
             size = 0
@@ -234,18 +268,24 @@ async def upload_zip_repo(
                 size += len(block)
                 if size > MAX_ZIP_SIZE_BYTES:
                     raise HTTPException(413, "ZIP exceeds the 50 MiB upload limit.")
+                digest.update(block)
                 buffer.write(block)
 
-        success, msg = await asyncio.to_thread(GitService.extract_zip, temp_zip_path, storage_path)
-        if not success:
-            raise HTTPException(status_code=400, detail=msg)
-        repo = Repository(user_id=current_user.id, name=repo_name, source_type="zip", source_url=None,
-                          storage_path=storage_path, status="pending")
-        db.add(repo)
-        await db.flush()
-        if settings.CLOUD_PILOT:
-            await cloud_snapshots.save_source(db, repo.id, temp_zip_path)
-        await db.commit()
+        key = (current_user.id, "zip", digest.digest())
+        async with admission_lock:
+            if key in active_inputs:
+                return await db.get(Repository, active_inputs[key])
+            success, msg = await asyncio.to_thread(GitService.extract_zip, temp_zip_path, storage_path)
+            if not success:
+                raise HTTPException(status_code=400, detail=msg)
+            repo = Repository(user_id=current_user.id, name=repo_name, source_type="zip", source_url=None,
+                              storage_path=storage_path, status="pending")
+            db.add(repo)
+            await db.flush()
+            if settings.CLOUD_PILOT:
+                await cloud_snapshots.save_source(db, repo.id, temp_zip_path)
+            await db.commit()
+            active_inputs[key] = repo.id
     except Exception:
         if os.path.isdir(storage_path):
             remove_checkout(storage_path)
@@ -256,7 +296,7 @@ async def upload_zip_repo(
 
     await db.refresh(repo)
 
-    background_tasks.add_task(process_repository_indexing, repo.id)
+    background_tasks.add_task(process_repository_indexing, repo.id, key)
     return repo
 
 
@@ -282,7 +322,21 @@ async def get_repo_status(
         "status": repo.status,
         "progress_percentage": prog.get("progress", 0),
         "current_step": prog.get("step", ""),
+        **progress_metrics(repo),
         "error_message": repo.error_message
+    }
+
+
+def progress_metrics(repo):
+    metrics = job_metrics.get(repo.id, {}) if repo.status != "pending" else {}
+    now = monotonic()
+    completed = repo.total_chunks if repo.status == "ready" else 0
+    return {
+        "processed_chunks": metrics.get("processed", completed),
+        "total_chunks": metrics.get("total", completed),
+        "elapsed_seconds": round(metrics.get("finished", now) - metrics["started"], 2) if metrics else None,
+        "stalled": repo.status == "indexing" and now - metrics.get("heartbeat", now) > 180,
+        "timings": metrics.get("timings", {}),
     }
 
 
@@ -305,6 +359,7 @@ async def reindex_repository(
     if changed.rowcount != 1:
         raise HTTPException(409, "Indexing is already in progress.")
     await db.commit()
+    indexing_progress.pop(repo.id, None)
     background_tasks.add_task(process_repository_indexing, repo.id)
     return {"message": "Re-indexing started in background"}
 
@@ -440,6 +495,9 @@ async def delete_repository(
     # Clean vector store and BM25
     VectorService().delete_collection(repo.id)
     BM25Service.delete_index(repo.id)
+    VectorService.forget_cached_vectors(repo.id)
+    job_metrics.pop(repo.id, None)
+    indexing_progress.pop(repo.id, None)
     cloud_snapshots.forget_index(repo.id)
 
     await db.delete(repo)

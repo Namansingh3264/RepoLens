@@ -22,6 +22,11 @@ class RepositoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class RepoStatusResponse(BaseModel):
+    processed_chunks: int = 0
+    total_chunks: int = 0
+    elapsed_seconds: Optional[float] = None
+    stalled: bool = False
+    timings: dict = {}
     id: str
     status: str
     progress_percentage: int

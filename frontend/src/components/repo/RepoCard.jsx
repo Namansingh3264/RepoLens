@@ -12,6 +12,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { useRepo } from '../../context/RepoContext';
+import IndexingProgress from './IndexingProgress';
 
 const RepoCard = ({ repo }) => {
   const navigate = useNavigate();
@@ -82,6 +83,7 @@ const RepoCard = ({ repo }) => {
         </div>
 
         {/* Metrics Grid */}
+        {['pending', 'indexing'].includes(repo.status) && <IndexingProgress repoId={repo.id} onReady={fetchRepositories} />}
         <div className="grid grid-cols-2 gap-3 mb-5 p-3.5 rounded-2xl bg-white/50 dark:bg-[#181C26]/60 border border-slate-200/50 dark:border-slate-700/50 text-xs font-mono">
           <div className="flex items-center space-x-2 text-[var(--ink-soft)] dark:text-slate-300">
             <FileCode className="w-4 h-4 text-[var(--accent)]" />

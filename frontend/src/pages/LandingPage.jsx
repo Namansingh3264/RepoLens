@@ -50,7 +50,7 @@ export default function LandingPage() {
       <section id="capabilities" className="capabilities"><h2>Explore the workspace</h2><div className="feature-grid">
         {features.map(({ title, text, icon: Icon, route }) => <Link to={route} className="feature-link" key={route}><div><Icon size={22}/><ArrowUpRight size={16}/></div><h3>{title}</h3><p>{text}</p></Link>)}
       </div></section>
-    </main><footer className="lens-container lens-footer"><span>RepoLens</span><button onClick={install}><Download size={15}/> Install app</button></footer>
+    </main><footer className="lens-container lens-footer"><span>RepoLens | Maintained by <a href="https://github.com/Namansingh3264">Naman Singh</a></span><button onClick={install}><Download size={15}/> Install app</button></footer>
     <InstallGuideModal isOpen={installGuide} onClose={() => setInstallGuide(false)}/>
   </div>;
 }

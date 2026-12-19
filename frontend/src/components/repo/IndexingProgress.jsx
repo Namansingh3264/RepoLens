@@ -11,8 +11,9 @@ const IndexingProgress = ({ repoId, onReady }) => {
       try {
         const res = await api.get(`/repos/${repoId}/status`);
         setStatusData(res.data);
-        if (res.data.status === 'ready' && onReady) {
-          onReady();
+        if (['ready', 'failed'].includes(res.data.status)) {
+          clearInterval(interval);
+          onReady?.();
         }
       } catch (err) {
         console.error('Error fetching repo status:', err);
@@ -61,6 +62,13 @@ const IndexingProgress = ({ repoId, onReady }) => {
           <span className="text-rose-500 font-medium">{statusData.error_message}</span>
         )}
       </p>
+      {statusData.elapsed_seconds != null && (
+        <p className="mt-1 text-xs font-mono">
+          {statusData.total_chunks > 0 && `${statusData.processed_chunks} / ${statusData.total_chunks} chunks · `}
+          {Math.floor(statusData.elapsed_seconds)}s elapsed
+        </p>
+      )}
+      {statusData.stalled && <p role="status" className="text-xs text-amber-500">No indexing progress reported for three minutes.</p>}
     </div>
   );
 };

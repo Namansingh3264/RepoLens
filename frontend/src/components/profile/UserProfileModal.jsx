@@ -151,7 +151,7 @@ const UserProfileModal = ({ isOpen, onClose }) => {
 
           {/* Creator Credit */}
           <div className="text-center text-[11px] text-[var(--muted2)] dark:text-slate-400 font-mono">
-            Crafted with precision by <strong className="font-semibold text-[var(--ink)] dark:text-white">Saurabh</strong>
+            Maintained by <a href="https://github.com/Namansingh3264" className="font-semibold text-[var(--ink)] dark:text-white">Naman Singh</a>
           </div>
 
           {/* Logout Action Area */}

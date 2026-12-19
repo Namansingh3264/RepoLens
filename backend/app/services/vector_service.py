@@ -1,5 +1,9 @@
 import os
 import gc
+import hashlib
+from collections import OrderedDict
+from time import perf_counter
+import numpy as np
 from threading import Lock
 import httpx
 from typing import List, Dict, Any, Optional
@@ -11,6 +15,8 @@ class VectorService:
     _instance = None
     _model_lock = Lock()
     _embedder = None
+    _vectors = OrderedDict()
+    _cache_lock = Lock()
     _client = None
 
     def __new__(cls):
@@ -133,7 +139,31 @@ class VectorService:
         embedder = self._get_local_embedder()
         return embedder.encode([query])[0].tolist()
 
-    def index_chunks(self, repo_id: str, chunks: List[Dict[str, Any]]):
+    def _cached_vectors(self, repo_id, texts, embedder):
+        keys = [(repo_id, settings.EMBEDDING_MODEL_NAME, hashlib.sha256(t.encode()).digest()) for t in texts]
+        batch = {}
+        with self._cache_lock:
+            for key in keys:
+                if key in self._vectors:
+                    batch[key] = self._vectors[key]
+                    self._vectors.move_to_end(key)
+        missing = {key: text for key, text in zip(keys, texts) if key not in batch}
+        if missing:
+            computed = embedder.encode(list(missing.values()))
+            with self._cache_lock:
+                for key, vector in zip(missing, computed):
+                    batch[key] = self._vectors[key] = np.asarray(vector, dtype=np.float32).tobytes()
+                while len(self._vectors) > 4096:
+                    self._vectors.popitem(last=False)
+        return [np.frombuffer(batch[k], dtype=np.float32).tolist() for k in keys], len(keys) - len(missing)
+
+    @classmethod
+    def forget_cached_vectors(cls, repo_id):
+        with cls._cache_lock:
+            for key in [k for k in cls._vectors if k[0] == repo_id]:
+                del cls._vectors[key]
+
+    def index_chunks(self, repo_id: str, chunks: List[Dict[str, Any]], report=None):
         """Generates embeddings and inserts chunks into ChromaDB collection"""
         if not chunks:
             return
@@ -141,8 +171,15 @@ class VectorService:
         collection_name = self.get_collection_name(repo_id)
         
         texts = [chunk["content"] for chunk in chunks]
+        stats = dict(model_init_seconds=0.0, embedding_seconds=0.0, insertion_seconds=0.0, cache_hits=0)
+        start = perf_counter()
         embeddings = self._generate_gemini_embeddings(texts)
+        stats["embedding_seconds"] += perf_counter() - start
         backend = "gemini" if embeddings else "local"
+        if not embeddings:
+            start = perf_counter()
+            embedder = self._get_local_embedder()
+            stats["model_init_seconds"] = perf_counter() - start
 
         # Delete existing collection if re-indexing
         try:
@@ -171,13 +208,26 @@ class VectorService:
 
         batch_size = 50
         for i in range(0, len(chunks), batch_size):
+            stop = min(i + batch_size, len(chunks))
+            start = perf_counter()
+            if embeddings:
+                vectors = embeddings[i:stop]
+            elif settings.ONNX_MODEL_DIR:
+                vectors, hits = self._cached_vectors(repo_id, texts[i:stop], embedder)
+                stats["cache_hits"] += hits
+            else:
+                vectors = self._generate_local_embeddings(texts[i:stop])
+            stats["embedding_seconds"] += perf_counter() - start
+            start = perf_counter()
             collection.add(
                 ids=ids[i : i + batch_size],
                 documents=texts[i : i + batch_size],
-                embeddings=(embeddings[i : i + batch_size] if embeddings else
-                            self._generate_local_embeddings(texts[i : i + batch_size])),
+                embeddings=vectors,
                 metadatas=metadatas[i : i + batch_size]
             )
+            stats["insertion_seconds"] += perf_counter() - start
+            if report:
+                report(stop, stats.copy())
 
         gc.collect()
 

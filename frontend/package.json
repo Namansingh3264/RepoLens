@@ -1,6 +1,7 @@
 {
   "name": "repolens-frontend",
   "private": true,
+  "author": "Naman Singh (https://github.com/Namansingh3264)",
   "version": "1.0.0",
   "type": "module",
   "scripts": {

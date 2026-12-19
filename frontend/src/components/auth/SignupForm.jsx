@@ -71,7 +71,7 @@ const SignupForm = () => {
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Saurabh"
+              placeholder="Your full name"
               className="w-full pl-11 pr-4 py-2.5 bg-[var(--bg-app)] border border-[var(--border-color)] rounded-xl text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 text-base sm:text-sm transition-all"
             />
           </div>

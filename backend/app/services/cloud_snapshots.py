@@ -74,7 +74,7 @@ async def ensure_source(db, repo):
             staged.rename(target)
 
 
-async def save_index(db, repo_id, service):
+async def save_index(db, repo_id, service, heartbeat=None):
     await clear_parts(db, repo_id, "index")
     coll = service._client.get_collection(service.get_collection_name(repo_id))
     await put_part(db, repo_id, "index", 0, json.dumps(coll.metadata).encode())
@@ -82,6 +82,8 @@ async def save_index(db, repo_id, service):
         batch = coll.get(limit=16, offset=offset, include=["metadatas", "embeddings", "documents"])
         payload = {key: batch[key] for key in ("ids", "documents", "embeddings", "metadatas")}
         await put_part(db, repo_id, "index", offset + 1, gzip.compress(json.dumps(payload).encode(), compresslevel=1))
+        if heartbeat:
+            heartbeat()
 
 
 def forget_index(repo_id):

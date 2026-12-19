@@ -78,6 +78,12 @@ def detect_language(file_path: str) -> Optional[str]:
     _, ext = os.path.splitext(filename)
     return EXTENSION_TO_LANGUAGE.get(ext.lower(), "text")
 
+
+def is_generated_asset(path: str) -> bool:
+    name = os.path.basename(path).lower()
+    return name in {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml"} or name.endswith(
+        (".min.js", ".min.css", ".tsbuildinfo"))
+
 def is_binary_file(file_path: str) -> bool:
     """Checks if file contains null bytes (heuristic for binary files)"""
     try:
