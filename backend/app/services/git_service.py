@@ -50,7 +50,7 @@ class GitService:
         return f"https://{host}/{owner}/{repo}", branch
 
     @staticmethod
-    def clone_repository(github_url, target_dir, branch="main"):
+    def clone_repository(github_url, target_dir, branch="main", snapshot_path=None):
         """Fetch the public source snapshot with the same expansion limits as a ZIP upload."""
         from app.config import settings
 
@@ -86,6 +86,8 @@ class GitService:
                     if target.exists():
                         remove_checkout(target)
                     staged.rename(target)
+                    if snapshot_path is not None:
+                        shutil.copyfile(archive, snapshot_path)
                     return True, "Repository downloaded."
             return False, "Public repository or branch could not be found."
         except (OSError, httpx.HTTPError):

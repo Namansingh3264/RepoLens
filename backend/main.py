@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from app.config import settings
 from app.core.admission import guard_api
 from app.core.upload_limit import UploadBodyLimit
-from sqlalchemy import update
+from sqlalchemy import text, update
 from app.database import engine, Base
 from app.api import api_router
 from app.models import User, Repository, RepoFile, ChatSession, ChatMessage, EvaluationRun, EvaluationResult
@@ -14,6 +14,13 @@ from app.models import User, Repository, RepoFile, ChatSession, ChatMessage, Eva
 async def lifespan(app: FastAPI):
     # Initialize database tables on startup
     async with engine.begin() as conn:
+        if settings.CLOUD_PILOT:
+            from app.services.cloud_snapshots import SnapshotPart
+            await conn.execute(text("CREATE SCHEMA IF NOT EXISTS repolens_private"))
+            await conn.execute(text("REVOKE ALL ON SCHEMA repolens_private FROM PUBLIC"))
+            # This private schema is outside Supabase's default exposed Data API schemas.
+            if await conn.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')")):
+                await conn.execute(text("REVOKE ALL ON SCHEMA repolens_private FROM anon, authenticated"))
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(update(Repository).where(Repository.status.in_(["pending", "indexing"])).values(
             status="failed", error_message="Indexing was interrupted. Reindex to retry."

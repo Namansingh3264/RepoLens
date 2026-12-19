@@ -27,6 +27,11 @@ class VectorService:
         """Lazy loads SentenceTransformer with single-thread and memory safety"""
         with cls._model_lock:
             if cls._embedder is None:
+                if settings.ONNX_MODEL_DIR:
+                    from pathlib import Path
+                    from app.onnx_minilm import OnnxMiniLM
+                    cls._embedder = OnnxMiniLM(Path(settings.ONNX_MODEL_DIR))
+                    return cls._embedder
                 try:
                     import torch
                     torch.set_num_threads(1)

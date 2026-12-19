@@ -2,14 +2,27 @@ from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base
 from app.config import settings
+import ssl
+from sqlalchemy.engine import make_url
 
 # Configure engine arguments based on DB driver
 connect_args = {}
 if settings.DATABASE_URL.startswith("sqlite"):
     connect_args["check_same_thread"] = False
 
+url = settings.DATABASE_URL
+options = {}
+if settings.CLOUD_PILOT:
+    url = make_url(settings.SUPABASE_DB_URL).set(drivername="postgresql+asyncpg")
+    url = url.difference_update_query(["sslmode", "ssl"])
+    connect_args = {"ssl": ssl.create_default_context()}
+    options = {"pool_size": 3, "max_overflow": 1, "pool_pre_ping": True,
+               "execution_options": {"schema_translate_map": {None: "repolens_private"}}}
+
 engine = create_async_engine(
-    settings.DATABASE_URL,
+    url,
+    hide_parameters=True,
+    **options,
     echo=False,
     connect_args=connect_args
 )

@@ -16,6 +16,8 @@ from app.schemas.chat import (
 )
 from app.core.dependencies import get_current_user
 from app.services.rag_service import RAGService
+from app.config import settings
+from app.services.cloud_snapshots import ensure_index
 
 router = APIRouter(prefix="/chat", tags=["Chat & RAG"])
 
@@ -85,6 +87,9 @@ async def stream_chat(
         raise HTTPException(status_code=404, detail="Chat session not found")
 
     # If this is the first message and title is default, update session title from user query
+    if settings.CLOUD_PILOT:
+        repo = await db.get(Repository, session.repo_id)
+        await ensure_index(db, repo)
     if session.title == "New Chat":
         session.title = req.query[:40] + ("..." if len(req.query) > 40 else "")
         await db.commit()

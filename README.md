@@ -89,6 +89,10 @@ The measured backend peak was approximately 888 MiB. Render Free has ephemeral d
 
 A [cloud capacity probe](backend/tests/cloud_capacity_probe.py) fit 1,500 synthetic code chunks, quantized ONNX inference and hybrid retrieval within a 512 MiB container. A logical export restored all 1,500 Chroma rows and rebuilt BM25. Cloud storage, cold-start recovery, concurrent users and production streaming still need verification before the frontend can use a public API. See the [development record](DEVELOPMENT_PROGRESS.md) for measurements and free-tier limits.
 
+**Render and Supabase pilot.** The [Render blueprint](render.yaml) selects Free and builds the cloud-only ONNX image. Configure the database session-pooler URI as `SUPABASE_DB_URL` and the Groq credential as `GROQ_API_KEY` in the service's secret environment. The blueprint generates a signing secret. Keep it stable across deployments. Accounts, chat, original source archives and compressed vector batches use the private `repolens_private` PostgreSQL schema and share the database quota. The worker restores checkouts and indexes on demand.
+
+A replacement worker with an empty local filesystem recovered a synthetic repository and chat history from an isolated PostgreSQL 16 database over TLS. The test verified login, source bytes, streamed excerpt output and the cited line range. Render validated the blueprint. Public API deployment and Groq verification through Vercel await the Supabase credential.
+
 ## Attribution
 
 Derived from [Code_Chat_AI](https://github.com/Saurabh2005695/Code_Chat_AI). The original repository states **“MIT License. Designed and developed by Saurabh.”** The cloned revision contains this statement in its README and no standalone license file.

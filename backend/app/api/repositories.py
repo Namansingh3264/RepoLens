@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import shutil
 import hashlib
+import tempfile
 from datetime import datetime
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, BackgroundTasks
@@ -27,6 +28,7 @@ from app.services.git_service import GitService, MAX_ZIP_SIZE_BYTES, remove_chec
 from app.services.parser_service import ParserService
 from app.services.vector_service import VectorService
 from app.services.bm25_service import BM25Service
+from app.services import cloud_snapshots
 from app.services.llm_provider import LLMProvider, ProviderUnavailable
 from app.utils.file_filters import is_ignored_path, detect_language, is_binary_file
 
@@ -56,9 +58,15 @@ async def index_repository(repo_id: str):
             # Step 1: Clone or extract
             if repo.source_type == "github":
                 indexing_progress[repo_id] = {"status": "indexing", "progress": 25, "step": "Downloading repository snapshot..."}
-                success, msg = await asyncio.to_thread(GitService.clone_repository, repo.source_url, repo.storage_path, repo.default_branch)
-                if not success:
-                    raise Exception(msg)
+                with tempfile.TemporaryDirectory() as tmp:
+                    archive = Path(tmp) / "source.zip" if settings.CLOUD_PILOT else None
+                    success, msg = await asyncio.to_thread(GitService.clone_repository, repo.source_url, repo.storage_path, repo.default_branch, archive)
+                    if not success:
+                        raise Exception(msg)
+                    if archive is not None:
+                        await cloud_snapshots.save_source(db, repo.id, archive)
+            elif settings.CLOUD_PILOT:
+                await cloud_snapshots.ensure_source(db, repo)
             
             # Step 2: Scan files and filter
             indexing_progress[repo_id] = {"status": "indexing", "progress": 45, "step": "Scanning and parsing codebase..."}
@@ -137,6 +145,8 @@ async def index_repository(repo_id: str):
             vector_service = VectorService()
             await asyncio.to_thread(vector_service.index_chunks, repo.id, all_chunks)
             BM25Service.index_chunks(repo.id, all_chunks)
+            if settings.CLOUD_PILOT and all_chunks:
+                await cloud_snapshots.save_index(db, repo.id, vector_service)
 
             # Update repository state
             repo.status = "ready"
@@ -146,15 +156,17 @@ async def index_repository(repo_id: str):
             repo.error_message = None
             await db.commit()
 
+            if settings.CLOUD_PILOT:
+                cloud_snapshots.mark_loaded(repo)
             indexing_progress[repo_id] = {"status": "ready", "progress": 100, "step": "Repository ready for chat!"}
 
         except Exception as e:
             await db.rollback()
             await db.refresh(repo)
             repo.status = "failed"
-            repo.error_message = str(e)
+            repo.error_message = "Indexing failed. Check storage capacity and retry." if settings.CLOUD_PILOT else str(e)
             await db.commit()
-            indexing_progress[repo_id] = {"status": "failed", "progress": 0, "step": f"Failed: {str(e)}"}
+            indexing_progress[repo_id] = {"status": "failed", "progress": 0, "step": repo.error_message}
 
 
 @router.get("", response_model=List[RepositoryResponse])
@@ -227,20 +239,21 @@ async def upload_zip_repo(
         success, msg = await asyncio.to_thread(GitService.extract_zip, temp_zip_path, storage_path)
         if not success:
             raise HTTPException(status_code=400, detail=msg)
+        repo = Repository(user_id=current_user.id, name=repo_name, source_type="zip", source_url=None,
+                          storage_path=storage_path, status="pending")
+        db.add(repo)
+        await db.flush()
+        if settings.CLOUD_PILOT:
+            await cloud_snapshots.save_source(db, repo.id, temp_zip_path)
+        await db.commit()
+    except Exception:
+        if os.path.isdir(storage_path):
+            remove_checkout(storage_path)
+        raise
     finally:
         if os.path.exists(temp_zip_path):
             os.remove(temp_zip_path)
 
-    repo = Repository(
-        user_id=current_user.id,
-        name=repo_name,
-        source_type="zip",
-        source_url=None,
-        storage_path=storage_path,
-        status="pending"
-    )
-    db.add(repo)
-    await db.commit()
     await db.refresh(repo)
 
     background_tasks.add_task(process_repository_indexing, repo.id)
@@ -325,6 +338,10 @@ async def get_file_tree(
 
 async def indexed_file(db, repo, path):
     entry = await db.scalar(select(RepoFile.id).where(RepoFile.repo_id == repo.id, RepoFile.file_path == path))
+    if entry and settings.CLOUD_PILOT:
+        if repo.status != "ready":
+            raise HTTPException(409, "Repository indexing has not completed.")
+        await cloud_snapshots.ensure_source(db, repo)
     root = Path(repo.storage_path).resolve()
     target = (root / path).resolve()
     if not entry or not target.is_relative_to(root) or not target.is_file():
@@ -423,6 +440,7 @@ async def delete_repository(
     # Clean vector store and BM25
     VectorService().delete_collection(repo.id)
     BM25Service.delete_index(repo.id)
+    cloud_snapshots.forget_index(repo.id)
 
     await db.delete(repo)
     await db.commit()

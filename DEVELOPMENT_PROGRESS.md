@@ -89,3 +89,11 @@ The larger probe exercised RepoLens's index and hybrid search methods with 1,500
 ```powershell
 Get-Content -Raw backend/tests/cloud_capacity_probe.py | docker run --rm -i --memory 512m --memory-swap 512m -e TOKENIZERS_PARALLELISM=false repolens-backend python -
 ```
+
+### Cloud pilot implementation and deployment checkpoint
+
+The cloud image embeds the pinned ONNX weights and tokenizer 0.22.2. Private PostgreSQL tables hold source archives in 1 MiB parts and compressed Chroma batches alongside ownership and chat records. Restores use stored vectors and original source bytes. The pilot uses Supabase's database quota for snapshots, without a separate Storage bucket.
+
+Two isolated 512 MiB workers tested the deployment path against PostgreSQL 16 over TLS. The first registered a user, logged in, uploaded and indexed a ZIP, and returned an SSE response with a citation. Its filesystem was discarded. The second logged in, recovered chat history, restored source and vectors, returned the same source and citation, and deleted the fixture. Both phases passed using excerpt mode. This was an isolated database, not the hosted Supabase project.
+
+On December 19 Render returned HTTP 200 with valid=true and no validation errors for render.yaml. The Groq credential is present locally. No Supabase pooler URI or management token was available in the deployment environment. Render deployment, Vercel cutover and public restart verification remain pending. The existing frontend URL is https://repolens-black.vercel.app. No payment method or billing was enabled.

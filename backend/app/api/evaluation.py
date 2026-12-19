@@ -11,6 +11,8 @@ from app.models.evaluation import EvaluationRun
 from app.schemas.evaluation import EvaluationRunRequest, EvaluationRunResponse
 from app.core.dependencies import get_current_user
 from app.services.eval_service import EvalService
+from app.config import settings
+from app.services.cloud_snapshots import ensure_index
 
 router = APIRouter(prefix="/repos/{repo_id}/eval", tags=["Evaluation & Benchmarks"])
 
@@ -29,6 +31,8 @@ async def run_evaluation_benchmark(
     if not req.test_cases:
         raise HTTPException(status_code=400, detail="Test cases list cannot be empty")
 
+    if settings.CLOUD_PILOT:
+        await ensure_index(db, repo)
     results = await EvalService.run_evaluation(repo_id=repo.id, test_cases=req.test_cases, db=db)
     return results
 

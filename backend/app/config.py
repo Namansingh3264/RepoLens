@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     
     DATABASE_URL: str = "sqlite+aiosqlite:///./codechat.db"
+    CLOUD_PILOT: bool = False
+    ONNX_MODEL_DIR: str = ""
+    SUPABASE_DB_URL: str = Field(default="", repr=False)
     
     STORAGE_DIR: str = "./data/repos"
     CHROMA_PERSIST_DIR: str = "./data/chroma"
@@ -34,6 +37,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def production_configuration(self):
+        if self.CLOUD_PILOT and not (self.SUPABASE_DB_URL and self.ONNX_MODEL_DIR):
+            raise ValueError("Cloud pilot requires a persistent Postgres connection and ONNX weights")
         if self.APP_ENV.lower() == "production":
             if "SECRET_KEY" not in self.model_fields_set:
                 raise ValueError("Set a persistent SECRET_KEY for production")
